@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { classLocalDateTime, formatDateTime } from '@/features/academic/time';
 import { useStudentClasses } from '@/features/academic/useAcademic';
+import { formatRupiah } from '@/features/dashboard/period';
 import { AuthButton, AuthError, AuthField } from '@/components/auth-screen';
 import {
   ConcentricArcOverlay,
@@ -20,6 +21,7 @@ import {
 import { BrandColors, SessionStatusStyles } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
 import { mutate, mutationError } from '@/lib/mutations';
+import { PRACTICUM_POLICY_PATH, type PracticumPolicy } from '@/lib/practicum-policy';
 
 import {
   permitStatuses,
@@ -93,6 +95,7 @@ function SessionDetail({
   const session = useLive<Session>(uid, { kind: 'doc', path: 'sessions/' + sessionId }, attempt);
   const attendance = useLive<Attendance>(uid, ownRecord('attendances', uid, sessionId), attempt);
   const permits = useLive<Permit>(uid, ownRecord('permits', uid, sessionId), attempt);
+  const policy = useLive<PracticumPolicy>(uid, { kind: 'doc', path: PRACTICUM_POLICY_PATH }, attempt);
   const connectedData = [classInfo, session, attendance, permits];
   const error = connectedData.find((source) => source.error)?.error ?? null;
   const loading = connectedData.some((source) => source.loading);
@@ -188,11 +191,34 @@ function SessionDetail({
 
           {present ? (
             <View style={local.statusBox}>
-              <Text style={styles.badge}>✓ Hadir</Text>
+              <Text style={present.attendanceStatus === 'late' ? styles.badgeDanger : styles.badge}>
+                {present.attendanceStatus === 'late'
+                  ? `✓ Hadir · Terlambat (${present.lateMinutes ?? 0} menit)`
+                  : '✓ Hadir · Tepat Waktu'}
+              </Text>
               <Text style={styles.text}>
                 Tercatat pada {formatDateTime(present.checkedInAt.toDate(), context.timeZone)}
               </Text>
+              {present.attendanceStatus === 'late' &&
+              present.fineId &&
+              typeof present.fineAmount === 'number' ? (
+                <Text style={styles.muted}>
+                  Denda keterlambatan: {formatRupiah(present.fineAmount)}
+                </Text>
+              ) : null}
             </View>
+          ) : null}
+
+          {!present &&
+          !permitBlocks &&
+          policy.data &&
+          (current.status === 'scheduled' || current.status === 'open') ? (
+            <Text style={styles.muted}>
+              Toleransi keterlambatan: {policy.data.gracePeriodMinutes} menit
+              {policy.data.fineAmount > 0
+                ? ` · Denda terlambat: ${formatRupiah(policy.data.fineAmount)}`
+                : ''}
+            </Text>
           ) : null}
 
           {permit ? (

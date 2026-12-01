@@ -123,12 +123,20 @@ export function parseEnrollment(id: string, data: Record<string, unknown>): Enro
 }
 
 export function parseAttendance(id: string, data: Record<string, unknown>): AttendanceRecord {
+  const attendanceStatus =
+    data.attendanceStatus === 'late' || data.attendanceStatus === 'on_time'
+      ? data.attendanceStatus
+      : undefined;
   return {
     id,
     studentUid: stringField(data, 'studentUid'),
     studentNameSnapshot: stringField(data, 'studentNameSnapshot'),
     nimSnapshot: stringField(data, 'nimSnapshot'),
     checkedInAt: timestamp(data.checkedInAt, 'presensi'),
+    attendanceStatus,
+    lateMinutes: typeof data.lateMinutes === 'number' ? data.lateMinutes : undefined,
+    fineAmount: typeof data.fineAmount === 'number' ? data.fineAmount : undefined,
+    fineId: typeof data.fineId === 'string' ? data.fineId : null,
   };
 }
 

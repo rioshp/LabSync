@@ -45,6 +45,10 @@ export type AttendanceRecord = {
   studentNameSnapshot: string;
   nimSnapshot: string;
   checkedInAt: Timestamp;
+  attendanceStatus?: 'on_time' | 'late';
+  lateMinutes?: number;
+  fineAmount?: number;
+  fineId?: string | null;
 };
 
 export type ReviewSummary = {

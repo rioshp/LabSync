@@ -24,6 +24,7 @@ import {
 } from '@/features/academic/useAcademic';
 import { formatDateTime } from '@/features/academic/time';
 import type { AcademicSession } from '@/features/academic/types';
+import { formatRupiah } from '@/features/dashboard/period';
 
 import { styles } from './assistant-session.styles';
 
@@ -269,21 +270,32 @@ export default function AssistantSessionRoute() {
                       <Text style={styles.cardTitle}>Belum ada praktikan yang presensi</Text>
                     </View>
                   ) : (
-                    attendanceState.value.map((record, idx) => (
-                      <View
-                        key={record.id}
-                        style={[styles.attendanceRow, idx > 0 && styles.rowDivider]}
-                      >
-                        <Text style={styles.rowNumber}>{String(idx + 1).padStart(2, '0')}</Text>
-                        <View style={styles.studentInfo}>
-                          <Text style={styles.studentName}>{record.studentNameSnapshot}</Text>
-                          <Text style={styles.description}>NIM {record.nimSnapshot}</Text>
+                    attendanceState.value.map((record, idx) => {
+                      const isLate = record.attendanceStatus === 'late';
+                      return (
+                        <View
+                          key={record.id}
+                          style={[styles.attendanceRow, idx > 0 && styles.rowDivider]}
+                        >
+                          <Text style={styles.rowNumber}>{String(idx + 1).padStart(2, '0')}</Text>
+                          <View style={styles.studentInfo}>
+                            <Text style={styles.studentName}>{record.studentNameSnapshot}</Text>
+                            <Text style={styles.description}>
+                              NIM {record.nimSnapshot} ·{' '}
+                              {formatDateTime(record.checkedInAt.toDate(), session.timeZone)}
+                            </Text>
+                          </View>
+                          <View style={styles.attendanceStatusCol}>
+                            <Text style={isLate ? styles.lateBadge : styles.onTimeBadge}>
+                              {isLate ? `Terlambat ${record.lateMinutes ?? 0}m` : 'Tepat Waktu'}
+                            </Text>
+                            {isLate && record.fineId && typeof record.fineAmount === 'number' ? (
+                              <Text style={styles.fineHint}>{formatRupiah(record.fineAmount)}</Text>
+                            ) : null}
+                          </View>
                         </View>
-                        <Text style={styles.attendanceTime}>
-                          {formatDateTime(record.checkedInAt.toDate(), session.timeZone)}
-                        </Text>
-                      </View>
-                    ))
+                      );
+                    })
                   )}
                 </View>
               ) : (

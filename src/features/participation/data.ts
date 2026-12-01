@@ -38,6 +38,11 @@ export type Attendance = {
   studentUid: string;
   checkedInAt: Timestamp;
   sessionSnapshot: Snapshot;
+  attendanceStatus?: 'on_time' | 'late';
+  lateMinutes?: number;
+  gracePeriodMinutes?: number;
+  fineAmount?: number;
+  fineId?: string | null;
 };
 export type Permit = {
   id: string;

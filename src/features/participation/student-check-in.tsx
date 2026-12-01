@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { Text } from 'react-native';
 import { AuthButton, AuthError } from '@/components/auth-screen';
 import { formatDateTime } from '@/features/academic/time';
+import { formatRupiah } from '@/features/dashboard/period';
 import { LocationStatus } from '@/features/labs/location-status';
 import { useDeviceLocation } from '@/features/labs/useLabs';
 import { useAuth } from '@/hooks/useAuth';
@@ -13,6 +14,7 @@ import {
   type Coordinates,
 } from '@/lib/location';
 import { mutate, mutationError } from '@/lib/mutations';
+import { notifyFineCreatedLocal } from '@/lib/notifications';
 import { PRACTICUM_POLICY_PATH, type PracticumPolicy } from '@/lib/practicum-policy';
 import { useLive, type Attendance, type ClassInfo, type Permit, type Session } from './data';
 import { Card, Feedback, Page, styles } from './ui';
@@ -112,7 +114,17 @@ function CheckIn({ uid, classId, sessionId }: { uid: string; classId: string; se
     setError(null);
     try {
       const sample = await getFreshLocation();
-      await mutate('checkIn', { classId, sessionId, location: sample });
+      const result = (await mutate('checkIn', { classId, sessionId, location: sample })) as
+        | { id: string; fineId?: string | null }
+        | undefined;
+      if (result?.fineId && sessionData && context.data && policy.data) {
+        void notifyFineCreatedLocal({
+          fineId: result.fineId,
+          moduleTitle: sessionData.moduleTitle,
+          className: context.data.name,
+          amount: policy.data.fineAmount,
+        });
+      }
       setSent(true);
     } catch (err) {
       setError(err instanceof LocationError ? err.message : mutationError(err));
@@ -149,11 +161,25 @@ function CheckIn({ uid, classId, sessionId }: { uid: string; classId: string; se
       ) : null}
       {present ? (
         <Card title="Kehadiran sudah tercatat">
+          {attendance.data ? (
+            <Text style={attendance.data.attendanceStatus === 'late' ? styles.badgeDanger : styles.badge}>
+              {attendance.data.attendanceStatus === 'late'
+                ? `Terlambat (${attendance.data.lateMinutes ?? 0} menit)`
+                : 'Tepat Waktu'}
+            </Text>
+          ) : null}
           <Text style={styles.text}>
             {attendance.data && context.data
               ? formatDateTime(attendance.data.checkedInAt.toDate(), context.data.timeZone)
               : 'Presensi berhasil disimpan di server.'}
           </Text>
+          {attendance.data?.attendanceStatus === 'late' &&
+          attendance.data.fineId &&
+          typeof attendance.data.fineAmount === 'number' ? (
+            <Text style={styles.muted}>
+              Tagihan denda: {formatRupiah(attendance.data.fineAmount)}
+            </Text>
+          ) : null}
         </Card>
       ) : !loading && !dataError ? (
         <Card title="Pemeriksaan lokasi">
@@ -173,6 +199,12 @@ function CheckIn({ uid, classId, sessionId }: { uid: string; classId: string; se
             <>
               <Text style={styles.text}>
                 Batas area presensi: {policy.data.radiusMeters} meter.
+              </Text>
+              <Text style={styles.muted}>
+                Toleransi keterlambatan: {policy.data.gracePeriodMinutes} menit
+                {policy.data.fineAmount > 0
+                  ? ` · Denda terlambat: ${formatRupiah(policy.data.fineAmount)}`
+                  : ''}
               </Text>
               {proximity ? (
                 <Text style={styles.text}>

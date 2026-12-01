@@ -391,6 +391,7 @@ test('session detail opens the selected tab and loads data only for that tab', (
       },
       '@/hooks/useAuth': { useAuth: () => ({ user: { uid: 'asisten' }, role: 'asisten' }) },
       '@/lib/mutations': {},
+      '@/features/dashboard/period': { formatRupiah: (n) => `Rp ${n}` },
       '@/features/academic/useAcademic': {
         useAssistantSession: (classId, sessionId) => {
           assert.deepEqual([classId, sessionId], ['basis-data', 'query']);
@@ -504,6 +505,8 @@ test('an enrolled student opens the dedicated check-in page before attendance or
     '@/constants/theme': { BrandColors: {}, SessionStatusStyles: { open: { label: 'Dibuka' } } },
     '@/hooks/useAuth': { useAuth: () => ({ user: { uid: 'praktikan-a' }, role: 'praktikan' }) },
     '@/lib/mutations': {},
+    '@/lib/practicum-policy': { PRACTICUM_POLICY_PATH: 'settings/practicumPolicy' },
+    '@/features/dashboard/period': { formatRupiah: (n) => `Rp ${n}` },
     './data': {
       useLive: (_uid, source) => {
         if (source) reads.push(source);
@@ -522,6 +525,7 @@ test('an enrolled student opens the dedicated check-in page before attendance or
       ['doc', 'sessions/sesi-a'],
       ['doc', 'attendances/sesi-a~praktikan-a'],
       ['doc', 'permits/sesi-a~praktikan-a'],
+      ['doc', 'settings/practicumPolicy'],
     ],
   );
   nodes.find(({ props }) => props.title === 'Presensi sekarang').props.onPress();
