@@ -33,7 +33,7 @@ service cloud.firestore {
     }
 
     function assignedClass(data) {
-      return hasRole('asisten') && request.auth.uid in data.asprakUids;
+      return hasRole('asisten') && data.status == 'active' && request.auth.uid in data.asprakUids;
     }
 
     function isAssignedAsprak(classId) {
