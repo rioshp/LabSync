@@ -18,6 +18,7 @@ function fixture({ startsAt = Date.now() - 60 * 60_000, denyFirst = false } = {}
         timeZone: 'Asia/Jakarta',
         status: 'active',
         unfinishedSessionCount: 1,
+        openSessionCount: 1,
         courseId: 'ppk',
         labId: 'lab-a',
       },
@@ -145,6 +146,7 @@ test('only assigned Asprak close the root session and publish the map update', a
   await data.changeSession('closeSession', ids);
   assert.equal(data.records.get('sessions/session-a').closedBy, 'second');
   assert.equal(data.records.get('classes/class-a').unfinishedSessionCount, 0);
+  assert.equal(data.records.get('classes/class-a').openSessionCount, 0);
   assert.equal(data.records.get('labSchedules/session-a').assistantUid, 'manager');
   assert.equal(data.records.get('labSchedules/session-a').status, 'closed');
 });

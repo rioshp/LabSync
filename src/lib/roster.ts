@@ -1,8 +1,14 @@
 import {
+  collection,
   doc,
   getDocFromServer,
+  getDocsFromServer,
+  limit,
+  query,
   runTransaction,
   serverTimestamp,
+  updateDoc,
+  where,
 } from '@react-native-firebase/firestore';
 
 import { firebaseErrorCode } from './firebase-error';
@@ -32,6 +38,20 @@ export async function lookupStudent(fields: Record<string, unknown>) {
     if (firebaseErrorCode(error) === 'permission-denied') return empty;
     throw error;
   }
+}
+
+export async function lookupStudentByName(value: string): Promise<StudentCandidate[]> {
+  const { db, uid } = await firestoreSession();
+  const name = readText(value, 'Nama lengkap', 1, 100);
+  await updateDoc(doc(db, 'users', uid), { studentLookupName: name, studentLookupAt: serverTimestamp() });
+  const snapshot = await getDocsFromServer(query(
+    collection(db, 'users'), where('role', '==', 'praktikan'), where('accountStatus', '==', 'active'),
+    where('displayName', '==', name), limit(10),
+  ));
+  return snapshot.docs.map((item) => {
+    const { displayName, nim } = item.data();
+    return { studentUid: item.id, displayName, nim };
+  });
 }
 
 export async function changeEnrollment(
@@ -78,5 +98,44 @@ export async function changeEnrollment(
       updatedAt: timestamp,
     });
     return action === 'removeStudent' ? { removed: true } : { studentUid, added: true };
+  });
+}
+
+
+export async function transferStudent(from: string, to: string, studentId: string) {
+  const { db, uid } = await firestoreSession();
+  if (from === to) throw new Error('Pilih kelas tujuan yang berbeda.');
+  const studentUid = readId(studentId, 'Praktikan');
+  const sourceClass = doc(db, 'classes', readId(from, 'Kelas asal'));
+  const targetClass = doc(db, 'classes', readId(to, 'Kelas tujuan'));
+  const sourceId = `${from}~${studentUid}`;
+  const targetId = `${to}~${studentUid}`;
+  const source = doc(db, 'enrollments', sourceId);
+  const target = doc(db, 'enrollments', targetId);
+  return runTransaction(db, async (tx) => {
+    const fromClass = (await tx.get(sourceClass)).data();
+    const toClass = (await tx.get(targetClass)).data();
+    if (fromClass?.aslabUid !== uid || toClass?.aslabUid !== uid ||
+        fromClass.status !== 'active' || toClass.status !== 'active')
+      throw new Error('Kedua kelas harus aktif dan kamu kelola.');
+    const previous = (await tx.get(source)).data();
+    const destination = (await tx.get(target)).data();
+    if (destination?.status === 'active' && previous?.status === 'removed' &&
+        previous.transferredToClassId === to && destination.transferredFromClassId === from) return;
+    if (previous?.status !== 'active') throw new Error('Praktikan tidak aktif di kelas asal.');
+    if (destination?.status === 'active') throw new Error('Praktikan sudah aktif di kelas tujuan.');
+    const profile = (await tx.get(doc(db, 'users', studentUid))).data();
+    if (profile?.role !== 'praktikan' || profile.accountStatus !== 'active')
+      throw new Error('Praktikan tidak aktif.');
+    const timestamp = serverTimestamp();
+    tx.update(source, { status: 'removed', removedAt: timestamp, updatedAt: timestamp, transferredToClassId: to });
+    tx.set(target, {
+      classId: to, labId: toClass.labId, aslabUid: uid, assistantUid: toClass.assistantUid,
+      studentUid, studentNameSnapshot: profile.displayName, nimSnapshot: profile.nim,
+      status: 'active', joinedAt: timestamp, updatedAt: timestamp, removedAt: null,
+      transferredFromClassId: from,
+    });
+    tx.update(sourceClass, { activeStudentCount: fromClass.activeStudentCount - 1, lastEnrollmentChangeId: sourceId, updatedAt: timestamp });
+    tx.update(targetClass, { activeStudentCount: toClass.activeStudentCount + 1, lastEnrollmentChangeId: targetId, updatedAt: timestamp });
   });
 }

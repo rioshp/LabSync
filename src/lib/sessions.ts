@@ -158,15 +158,19 @@ export async function changeSession(action: SessionAction, fields: Record<string
     if (session!.status !== transition.from) throw new Error('Status sesi sudah berubah.');
     if (action === 'cancelSession' && session!.pendingPermitCount !== 0)
       throw new Error('Putuskan izin yang tertunda sebelum membatalkan sesi.');
-    if (action !== 'openSession') {
-      if (classData.unfinishedSessionCount < 1)
-        throw new Error('Penghitung sesi kelas tidak cocok. Hubungi pengelola.');
-      tx.update(classRef, {
+    const openCount = classData.openSessionCount ?? 0;
+    if (action === 'closeSession' && openCount < 1)
+      throw new Error('Penghitung sesi terbuka belum sesuai. Hubungi pengelola data.');
+    if (action !== 'openSession' && classData.unfinishedSessionCount < 1)
+      throw new Error('Penghitung sesi kelas tidak cocok. Hubungi pengelola.');
+    tx.update(classRef, {
+      lastSessionChangeId: sessionId,
+      updatedAt: timestamp,
+      ...(action === 'openSession' ? { openSessionCount: openCount + 1 } : {
         unfinishedSessionCount: classData.unfinishedSessionCount - 1,
-        lastSessionChangeId: sessionId,
-        updatedAt: timestamp,
-      });
-    }
+        ...(action === 'closeSession' ? { openSessionCount: openCount - 1 } : {}),
+      }),
+    });
     tx.update(ref, {
       status: transition.to,
       [transition.timestamp]: timestamp,

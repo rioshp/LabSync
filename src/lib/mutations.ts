@@ -2,6 +2,7 @@ import { randomUUID } from 'expo-crypto';
 
 import { changeLab } from './labs';
 import { changeClass } from './classes';
+import { changeCourse } from './courses';
 import { firebaseErrorCode } from './firebase-error';
 import {
   notifyPermitDecided,
@@ -19,6 +20,9 @@ const actions = {
   createLab: (fields: Fields) => changeLab('createLab', fields),
   updateLab: (fields: Fields) => changeLab('updateLab', fields),
   archiveLab: (fields: Fields) => changeLab('archiveLab', fields),
+  createCourse: (fields: Fields) => changeCourse('createCourse', fields),
+  updateCourse: (fields: Fields) => changeCourse('updateCourse', fields),
+  archiveCourse: (fields: Fields) => changeCourse('archiveCourse', fields),
   createClass: (fields: Fields) => changeClass('createClass', fields),
   updateClass: (fields: Fields) => changeClass('updateClass', fields),
   archiveClass: (fields: Fields) => changeClass('archiveClass', fields),

@@ -4,7 +4,7 @@
   "type": "commonjs",
   "scripts": {
     "test": "node --test tests/*.test.cjs",
-    "check": "node --check scripts/profile.cjs && node --check scripts/migrate-sprint4.cjs && node --check ai/sentiment.js"
+    "check": "node --check scripts/profile.cjs && node --check scripts/migrate-sprint4.cjs && node --check scripts/seed-sprint4.cjs && node --check scripts/transfer-aslab.cjs && node --check ai/sentiment.js"
   },
   "dependencies": {
     "firebase-admin": "^13.0.2"

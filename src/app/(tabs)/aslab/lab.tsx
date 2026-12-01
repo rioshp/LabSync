@@ -1,1 +1,1 @@
-export { default } from '@/features/labs/assistant-labs';
+export { default } from '@/features/aslab/management';

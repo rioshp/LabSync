@@ -32,6 +32,13 @@ function RootNavigator() {
           </Stack.Protected>
           <Stack.Protected guard={role === 'aslab'}>
             <Stack.Screen name="aslab/policy" />
+            <Stack.Screen name="aslab/lab-form" />
+            <Stack.Screen name="aslab/course-form" />
+            <Stack.Screen name="aslab/class-form" />
+            <Stack.Screen name="aslab/class-detail" />
+            <Stack.Screen name="aslab/bulk-kelas" />
+            <Stack.Screen name="aslab/bulk-praktikan" />
+            <Stack.Screen name="aslab/bulk-asprak" />
           </Stack.Protected>
           <Stack.Protected guard={role === 'praktikan'}>
             <Stack.Screen name="praktikan/kelas-detail" />
