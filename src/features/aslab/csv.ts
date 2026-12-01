@@ -85,8 +85,10 @@ export function parseBulkCsv(input: string, kind: BulkKind): CellValues[] {
   const delimiter = [',', ';'].find((candidate) => {
     try {
       const header = readRows(first, candidate, 1)[0];
-      return header.length === expected.length &&
-        expected.every((field, index) => field.toLowerCase() === header[index].trim().toLowerCase());
+      return (
+        header.length === expected.length &&
+        expected.every((field, index) => field.toLowerCase() === header[index].trim().toLowerCase())
+      );
     } catch {
       return false;
     }
@@ -143,7 +145,9 @@ export function evaluateStaging(
 ): StageResult[] {
   const seen = new Set<string>();
   const stagedAsprak = new Map<string, number>();
-  const choices = (kind === 'kelas' ? options.labs : options.classes).filter((item) => item.status === 'active');
+  const choices = (kind === 'kelas' ? options.labs : options.classes).filter(
+    (item) => item.status === 'active',
+  );
   const byId = new Map(choices.map((item) => [item.id, item]));
   const byName = new Map<string, (Lab | ManagedClass)[]>();
   for (const item of choices) {
@@ -156,7 +160,11 @@ export function evaluateStaging(
     const [first, second, inputName] = row.values;
     if (row.result?.state === 'saved') return { code: 'saved', message: row.result.message };
     const matches = byName.get(matchName(kind === 'kelas' ? second : first)) ?? [];
-    const target = row.selectedId ? byId.get(row.selectedId) : matches.length === 1 ? matches[0] : undefined;
+    const target = row.selectedId
+      ? byId.get(row.selectedId)
+      : matches.length === 1
+        ? matches[0]
+        : undefined;
     const targetId = target?.id;
     const reject = (code: string, message: string): StageResult => ({ code, message, targetId });
 
@@ -164,7 +172,11 @@ export function evaluateStaging(
       if (!options.courseId) return reject('incomplete', 'Pilih mata kuliah terlebih dahulu.');
       if (!first.trim() || first.trim().length > 100)
         return reject('incomplete', 'Nama kelas harus berisi 1–100 karakter.');
-      if (!target) return reject('incomplete', matches.length > 1 ? 'Nama lab ambigu. Pilih ruangan.' : 'Pilih ruangan aktif.');
+      if (!target)
+        return reject(
+          'incomplete',
+          matches.length > 1 ? 'Nama lab ambigu. Pilih ruangan.' : 'Pilih ruangan aktif.',
+        );
       let timeZone;
       try {
         timeZone = readTimeZone(row.values[2].trim() || undefined);
@@ -178,8 +190,12 @@ export function evaluateStaging(
     }
 
     if (!target) {
-      return reject(matches.length > 1 ? 'ambiguous_class' : 'class_not_found',
-        matches.length > 1 ? 'Nama kelas ambigu. Pilih kelas dengan mata kuliahnya.' : 'Pilih kelas aktif.');
+      return reject(
+        matches.length > 1 ? 'ambiguous_class' : 'class_not_found',
+        matches.length > 1
+          ? 'Nama kelas ambigu. Pilih kelas dengan mata kuliahnya.'
+          : 'Pilih kelas aktif.',
+      );
     }
     let key;
     try {
@@ -212,7 +228,8 @@ export function evaluateStaging(
       if (row.accepted) stagedAsprak.set(target.id, accepted + 1);
     }
     if (row.accepted) seen.add(pair);
-    const nameMismatch = !!inputName.trim() && matchName(inputName) !== matchName(person.displayName);
+    const nameMismatch =
+      !!inputName.trim() && matchName(inputName) !== matchName(person.displayName);
     return { code: 'valid', message: 'Siap disimpan.', targetId: target.id, person, nameMismatch };
   });
 }

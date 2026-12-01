@@ -69,7 +69,8 @@ function useLive<T>(key: string, subscribe: Subscribe<T>, emptyValue: T) {
     setAttempt((value) => value + 1);
   }, [key, emptyValue]);
 
-  if (state.key !== key || !key) return { key, value: emptyValue, loading: !!key, error: null, retry };
+  if (state.key !== key || !key)
+    return { key, value: emptyValue, loading: !!key, error: null, retry };
   return { ...state, retry };
 }
 
@@ -155,7 +156,11 @@ export function useAssistantSession(classId: string | null, sessionId: string | 
         : () => {},
     [id, name, timeZone, sessionId],
   );
-  const session = useLive(id && sessionId ? `${classes.key ?? ''}:${id}:${sessionId}` : '', subscribe, null);
+  const session = useLive(
+    id && sessionId ? `${classes.key ?? ''}:${id}:${sessionId}` : '',
+    subscribe,
+    null,
+  );
   if (!classInfo && (classes.loading || classes.error)) {
     return { ...session, loading: classes.loading, error: classes.error, retry: classes.retry };
   }

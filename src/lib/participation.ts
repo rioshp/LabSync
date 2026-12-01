@@ -1,4 +1,10 @@
-import { doc, getDocFromServer, runTransaction, serverTimestamp, Timestamp } from '@react-native-firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  runTransaction,
+  serverTimestamp,
+  Timestamp,
+} from '@react-native-firebase/firestore';
 
 import { evaluateLabProximity, readCheckInLocation } from './location';
 
@@ -157,11 +163,16 @@ export async function recordParticipation(
             updatedAt: timestamp,
           });
         }
-        if (session.recap) tx.update(sessionRef, {
-          recap: { ...session.recap, present: session.recap.present + 1, late: session.recap.late + (late ? 1 : 0) },
-          lastAttendanceChangeId: id,
-          updatedAt: timestamp,
-        });
+        if (session.recap)
+          tx.update(sessionRef, {
+            recap: {
+              ...session.recap,
+              present: session.recap.present + 1,
+              late: session.recap.late + (late ? 1 : 0),
+            },
+            lastAttendanceChangeId: id,
+            updatedAt: timestamp,
+          });
         return { id, fineId };
       }
       tx.set(permitRef, {
@@ -212,39 +223,44 @@ export async function decidePermit(fields: Record<string, unknown>) {
 
   const ref = doc(db, 'permits', id);
   let attemptedDecision = false;
-  const decide = () => runTransaction(db, async (tx) => {
-    attemptedDecision = false;
-    const permit = (await tx.get(ref)).data();
-    if (!permit) throw new Error('Izin tidak ditemukan.');
-    if (permit.status !== 'pending') {
-      if (permit.status === decision && (permit.decisionNote ?? '') === note) {
-        return { id, status: decision, changed: false };
+  const decide = () =>
+    runTransaction(db, async (tx) => {
+      attemptedDecision = false;
+      const permit = (await tx.get(ref)).data();
+      if (!permit) throw new Error('Izin tidak ditemukan.');
+      if (permit.status !== 'pending') {
+        if (permit.status === decision && (permit.decisionNote ?? '') === note) {
+          return { id, status: decision, changed: false };
+        }
+        throw new Error('Izin sudah diputuskan.');
       }
-      throw new Error('Izin sudah diputuskan.');
-    }
-    const sessionRef = doc(db, 'sessions', permit.sessionId);
-    const session = (await tx.get(sessionRef)).data();
-    if (!session || session.classId !== permit.classId || session.pendingPermitCount < 1)
-      throw new Error('Data izin sesi tidak cocok.');
+      const sessionRef = doc(db, 'sessions', permit.sessionId);
+      const session = (await tx.get(sessionRef)).data();
+      if (!session || session.classId !== permit.classId || session.pendingPermitCount < 1)
+        throw new Error('Data izin sesi tidak cocok.');
 
-    attemptedDecision = true;
-    const timestamp = serverTimestamp();
-    tx.update(ref, {
-      status: decision,
-      decidedBy: uid,
-      decidedAt: timestamp,
-      decisionNote: note || null,
+      attemptedDecision = true;
+      const timestamp = serverTimestamp();
+      tx.update(ref, {
+        status: decision,
+        decidedBy: uid,
+        decidedAt: timestamp,
+        decisionNote: note || null,
+      });
+      tx.update(sessionRef, {
+        pendingPermitCount: session.pendingPermitCount - 1,
+        lastPermitChangeId: id,
+        ...(decision === 'approved' &&
+        session.recap &&
+        ['scheduled', 'open'].includes(session.status)
+          ? {
+              recap: { ...session.recap, excused: session.recap.excused + 1 },
+            }
+          : {}),
+        updatedAt: timestamp,
+      });
+      return { id, status: decision, changed: true };
     });
-    tx.update(sessionRef, {
-      pendingPermitCount: session.pendingPermitCount - 1,
-      lastPermitChangeId: id,
-      ...(decision === 'approved' && session.recap && ['scheduled', 'open'].includes(session.status) ? {
-        recap: { ...session.recap, excused: session.recap.excused + 1 },
-      } : {}),
-      updatedAt: timestamp,
-    });
-    return { id, status: decision, changed: true };
-  });
 
   try {
     return await decide();

@@ -76,7 +76,8 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
   const rosterState = useClassRoster(uid, selectedClass?.id ?? null);
   const sessionsState = useClassSessions(selectedClass);
   const [pendingDialog, setDialog] = useState<Dialog | null>(null);
-  const dialogClassId = pendingDialog?.kind === 'session' ? pendingDialog.classInfo.id : pendingDialog?.classId;
+  const dialogClassId =
+    pendingDialog?.kind === 'session' ? pendingDialog.classInfo.id : pendingDialog?.classId;
   const dialog = selectedClass && selectedClass.id === dialogClassId ? pendingDialog : null;
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -106,7 +107,15 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
     destructive = true,
   ) {
     setDialogError(null);
-    setDialog({ kind: 'confirm', classId: targetClassId, title, message, label, onConfirm, destructive });
+    setDialog({
+      kind: 'confirm',
+      classId: targetClassId,
+      title,
+      message,
+      label,
+      onConfirm,
+      destructive,
+    });
   }
 
   function requestCancelSession(item: AcademicSession) {
@@ -416,8 +425,15 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
       </ScrollView>
 
       {dialog?.kind === 'session' ? (
-        <SessionScheduleForm classInfo={dialog.classInfo} session={dialog.item} onClose={() => setDialog(null)}
-          dialog={{ title: dialog.item ? 'Ubah sesi' : 'Buat sesi baru', subtitle: dialog.classInfo.name }} />
+        <SessionScheduleForm
+          classInfo={dialog.classInfo}
+          session={dialog.item}
+          onClose={() => setDialog(null)}
+          dialog={{
+            title: dialog.item ? 'Ubah sesi' : 'Buat sesi baru',
+            subtitle: dialog.classInfo.name,
+          }}
+        />
       ) : null}
       <BottomSheetModal
         visible={dialog?.kind === 'confirm'}
@@ -538,7 +554,6 @@ function SmallButton({
     </Pressable>
   );
 }
-
 
 function EmptyCard({ title, body }: { title: string; body?: string }) {
   return (

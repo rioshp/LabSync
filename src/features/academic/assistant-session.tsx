@@ -78,15 +78,28 @@ export default function AssistantSessionRoute() {
   const monitoredClass = !showReviews ? (session?.classId ?? null) : null;
   const roster = useClassRoster(user?.uid, monitoredClass);
   const [permitAttempt, setPermitAttempt] = useState(0);
-  const permits = useLive<Permit[]>(user?.uid ?? '', monitoredClass && session ? {
-    kind: 'list', path: 'permits', filters: [
-      { field: 'classId', value: monitoredClass }, { field: 'sessionId', value: session.id },
-    ],
-  } : null, permitAttempt);
+  const permits = useLive<Permit[]>(
+    user?.uid ?? '',
+    monitoredClass && session
+      ? {
+          kind: 'list',
+          path: 'permits',
+          filters: [
+            { field: 'classId', value: monitoredClass },
+            { field: 'sessionId', value: session.id },
+          ],
+        }
+      : null,
+    permitAttempt,
+  );
   const [openingConfirmation, setOpeningConfirmation] = useState<string | null>(null);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
-  const [confirmation, setConfirmation] = useState<{ action: 'open' | 'close'; sessionId: string } | null>(null);
-  const confirmStatus = confirmation && confirmation.sessionId === session?.id ? confirmation.action : null;
+  const [confirmation, setConfirmation] = useState<{
+    action: 'open' | 'close';
+    sessionId: string;
+  } | null>(null);
+  const confirmStatus =
+    confirmation && confirmation.sessionId === session?.id ? confirmation.action : null;
   const dismissConfirmation = () => setConfirmation(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -98,9 +111,14 @@ export default function AssistantSessionRoute() {
     setSubmitting(true);
     setActionError(null);
     try {
-      const current = await mutate<{ openingConfirmation?: string; status?: string }>('openSession', {
-        classId, sessionId: session.id, previewOpening: true,
-      });
+      const current = await mutate<{ openingConfirmation?: string; status?: string }>(
+        'openSession',
+        {
+          classId,
+          sessionId: session.id,
+          previewOpening: true,
+        },
+      );
       if (current.status === 'open') return;
       setOpeningConfirmation(current.openingConfirmation ?? null);
       setConfirmation({ action: 'open', sessionId: session.id });
@@ -118,11 +136,14 @@ export default function AssistantSessionRoute() {
     setSubmitting(true);
     setActionError(null);
     try {
-      const result = await mutate<{ openingConfirmation?: string }>(confirmStatus === 'open' ? 'openSession' : 'closeSession', {
-        classId,
-        sessionId: session.id,
-        openingConfirmation,
-      });
+      const result = await mutate<{ openingConfirmation?: string }>(
+        confirmStatus === 'open' ? 'openSession' : 'closeSession',
+        {
+          classId,
+          sessionId: session.id,
+          openingConfirmation,
+        },
+      );
       if (result.openingConfirmation) {
         setOpeningConfirmation(result.openingConfirmation);
         return;
@@ -299,10 +320,21 @@ export default function AssistantSessionRoute() {
                   {attendanceState.loading || roster.loading || permits.loading ? (
                     <Loading label="Memuat rekap presensi..." />
                   ) : attendanceState.error || roster.error || permits.error ? (
-                    <LoadError message={attendanceState.error ?? roster.error ?? permits.error ?? ''}
-                      retry={() => { attendanceState.retry(); roster.retry(); setPermitAttempt((attempt) => attempt + 1); }} />
+                    <LoadError
+                      message={attendanceState.error ?? roster.error ?? permits.error ?? ''}
+                      retry={() => {
+                        attendanceState.retry();
+                        roster.retry();
+                        setPermitAttempt((attempt) => attempt + 1);
+                      }}
+                    />
                   ) : (
-                    <SessionRecap session={session} roster={roster.value} attendance={attendanceState.value} permits={permits.data ?? []} />
+                    <SessionRecap
+                      session={session}
+                      roster={roster.value}
+                      attendance={attendanceState.value}
+                      permits={permits.data ?? []}
+                    />
                   )}
                 </View>
               ) : (
@@ -372,8 +404,7 @@ export default function AssistantSessionRoute() {
                           </View>
                         </View>
                       </View>
-                      {summaryState.value.pendingCount > 0 ||
-                      summaryState.value.failedCount > 0 ? (
+                      {summaryState.value.pendingCount > 0 || summaryState.value.failedCount > 0 ? (
                         <View style={styles.summaryFooter}>
                           {summaryState.value.pendingCount > 0 ? (
                             <Text style={styles.summaryFootText}>
@@ -397,8 +428,12 @@ export default function AssistantSessionRoute() {
       </ScrollView>
 
       {classroom && session?.status === 'scheduled' && editingSessionId === session.id ? (
-        <SessionScheduleForm classInfo={classroom} session={session} onClose={() => setEditingSessionId(null)}
-          dialog={{ title: 'Edit Jadwal Sesi', subtitle: session.module }} />
+        <SessionScheduleForm
+          classInfo={classroom}
+          session={session}
+          onClose={() => setEditingSessionId(null)}
+          dialog={{ title: 'Edit Jadwal Sesi', subtitle: session.module }}
+        />
       ) : null}
       <BottomSheetModal
         visible={!!confirmStatus && !!session}
@@ -413,10 +448,14 @@ export default function AssistantSessionRoute() {
           {confirmStatus === 'open' && openingConfirmation
             ? 'Batas toleransi sesi sudah lewat. Praktikan yang presensi sekarang akan tercatat terlambat.'
             : confirmStatus === 'open'
-            ? 'Praktikan aktif di kelas dapat melakukan presensi setelah sesi dibuka.'
-            : 'Sesi yang sudah selesai tidak dapat dibuka kembali. Rekap presensi dan ulasan tetap tersedia.'}
+              ? 'Praktikan aktif di kelas dapat melakukan presensi setelah sesi dibuka.'
+              : 'Sesi yang sudah selesai tidak dapat dibuka kembali. Rekap presensi dan ulasan tetap tersedia.'}
         </Text>
-        {actionError ? <Text accessibilityRole="alert" style={styles.errorText}>{actionError}</Text> : null}
+        {actionError ? (
+          <Text accessibilityRole="alert" style={styles.errorText}>
+            {actionError}
+          </Text>
+        ) : null}
         <View style={styles.modalActions}>
           <Pressable
             accessibilityRole="button"
@@ -427,7 +466,9 @@ export default function AssistantSessionRoute() {
             }}
             style={styles.cancelButton}
           >
-            <Text style={styles.cancelText}>{openingConfirmation ? "Edit Jadwal Sesi" : "Batal"}</Text>
+            <Text style={styles.cancelText}>
+              {openingConfirmation ? 'Edit Jadwal Sesi' : 'Batal'}
+            </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -448,7 +489,11 @@ export default function AssistantSessionRoute() {
                   confirmStatus === 'close' ? styles.dangerButtonText : styles.primaryButtonText
                 }
               >
-                {confirmStatus === 'open' ? (openingConfirmation ? 'Tetap Buka Sesi' : 'Buka sesi') : 'Tutup sesi'}
+                {confirmStatus === 'open'
+                  ? openingConfirmation
+                    ? 'Tetap Buka Sesi'
+                    : 'Buka sesi'
+                  : 'Tutup sesi'}
               </Text>
             )}
           </Pressable>
@@ -479,7 +524,12 @@ function LoadError({ message, retry }: { message: string; retry: () => void }) {
   );
 }
 
-function SessionRecap({ session, roster, attendance, permits }: {
+function SessionRecap({
+  session,
+  roster,
+  attendance,
+  permits,
+}: {
   session: AcademicSession;
   roster: Enrollment[];
   attendance: AttendanceRecord[];
@@ -492,13 +542,19 @@ function SessionRecap({ session, roster, attendance, permits }: {
   const attendanceByStudent = new Map(attendance.map((record) => [record.studentUid, record]));
   const permitByStudent = new Map(livePermits.map((record) => [record.studentUid, record]));
   const number = new Intl.NumberFormat('id-ID');
-  const rows = [...people.values()].sort((a, b) => a.studentNameSnapshot.localeCompare(b.studentNameSnapshot, 'id'));
-  if (!rows.length) return <Text style={styles.emptyHint}>Belum ada data praktikan untuk sesi ini.</Text>;
+  const rows = [...people.values()].sort((a, b) =>
+    a.studentNameSnapshot.localeCompare(b.studentNameSnapshot, 'id'),
+  );
+  if (!rows.length)
+    return <Text style={styles.emptyHint}>Belum ada data praktikan untuk sesi ini.</Text>;
   return (
     <>
-      {session.presentCount !== undefined && session.lateCount !== undefined && session.excusedCount !== undefined ? (
+      {session.presentCount !== undefined &&
+      session.lateCount !== undefined &&
+      session.excusedCount !== undefined ? (
         <Text style={styles.description}>
-          Saat ditutup · {session.presentCount - session.lateCount} tepat waktu · {session.lateCount} terlambat · {session.excusedCount} izin
+          Saat ditutup · {session.presentCount - session.lateCount} tepat waktu ·{' '}
+          {session.lateCount} terlambat · {session.excusedCount} izin
         </Text>
       ) : null}
       {rows.map((person) => {
@@ -506,10 +562,16 @@ function SessionRecap({ session, roster, attendance, permits }: {
         const permit = permitByStudent.get(person.studentUid);
         const status = record
           ? record.attendanceStatus === 'late'
-            ? 'Terlambat' + (record.fineAmount !== undefined ? ' · Rp' + number.format(record.fineAmount) : '')
-            : record.attendanceStatus === 'on_time' ? 'Tepat Waktu' : 'Hadir'
-          : permit?.status === 'approved' ? 'Izin Disetujui'
-          : permit?.status === 'pending' ? 'Izin Menunggu' : 'Belum Hadir';
+            ? 'Terlambat' +
+              (record.fineAmount !== undefined ? ' · Rp' + number.format(record.fineAmount) : '')
+            : record.attendanceStatus === 'on_time'
+              ? 'Tepat Waktu'
+              : 'Hadir'
+          : permit?.status === 'approved'
+            ? 'Izin Disetujui'
+            : permit?.status === 'pending'
+              ? 'Izin Menunggu'
+              : 'Belum Hadir';
         return (
           <View key={person.studentUid} style={[styles.attendanceRow, styles.rowDivider]}>
             <View style={styles.studentInfo}>
@@ -521,7 +583,11 @@ function SessionRecap({ session, roster, attendance, permits }: {
         );
       })}
       {livePermits.some(({ status }) => status === 'pending') ? (
-        <AuthButton title="Buka tab Izin" variant="outline" onPress={() => router.push('/asisten/izin')} />
+        <AuthButton
+          title="Buka tab Izin"
+          variant="outline"
+          onPress={() => router.push('/asisten/izin')}
+        />
       ) : null}
     </>
   );

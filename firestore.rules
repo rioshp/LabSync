@@ -23,7 +23,6 @@ service cloud.firestore {
       return radius is number && radius >= 10 && radius <= 100;
     }
 
-
     function ownsAsAslab(uid) {
       return hasRole('aslab') && uid == request.auth.uid;
     }
@@ -65,7 +64,6 @@ service cloud.firestore {
       return enrollment != null && enrollment.data.status == 'active';
     }
 
-
     function canReadClassSessions(classId) {
       let parent = get(classPath(classId)).data;
       return isAssignedAsprak(classId)
@@ -92,7 +90,6 @@ service cloud.firestore {
         && parts[1].matches('^[a-zA-Z0-9_-]{1,128}$');
     }
 
-
     function classOwner(classId, activeOnly) {
       let parent = get(classPath(classId)).data;
       return ownsAsAslab(parent.get('aslabUid', null)) && (!activeOnly || parent.status == 'active');
@@ -102,7 +99,6 @@ service cloud.firestore {
       let parts = id.split('~');
       return parts.size() == 2 ? parts[0] : parts[0] + '~' + parts[1];
     }
-
 
     function validProfileEmail(data) {
       return !('email' in data) || (request.auth.token.get('email', null) is string
@@ -179,7 +175,6 @@ service cloud.firestore {
       allow delete: if validRelease();
       allow get: if hasRole('aslab');
     }
-
 
     function policyPath() {
       return /databases/$(database)/documents/settings/practicumPolicy;
@@ -456,7 +451,6 @@ service cloud.firestore {
       allow update: if request.resource.data.diff(resource.data).affectedKeys().hasAny(['recap'])
         && hasRole('praktikan') && validAttendanceCountChange(resource.data, request.resource.data);
     }
-
 
     function ownsAcademicRecord(data) {
       return ownsAsAslab(data.aslabUid)
@@ -736,7 +730,6 @@ service cloud.firestore {
         && request.resource.data.assistantUid == resource.data.assistantUid
         && validSummary(resource.data, request.resource.data);
     }
-
 
     match /labs/{labId} {
       function validLab(data) {

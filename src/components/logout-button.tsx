@@ -83,12 +83,7 @@ export function LogoutButton({ inverted = false }: { inverted?: boolean }) {
             />
           </View>
           <View style={styles.actionCol}>
-            <AuthButton
-              title="Keluar"
-              variant="danger"
-              busy={busy}
-              onPress={confirmLogout}
-            />
+            <AuthButton title="Keluar" variant="danger" busy={busy} onPress={confirmLogout} />
           </View>
         </View>
       </BottomSheetModal>

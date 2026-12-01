@@ -84,13 +84,25 @@ test('assistant class watcher ignores unconfirmed cache and stops when access is
   const { listeners, subscribeAssistantClasses } = setup();
   const values = [];
   const errors = [];
-  const stop = subscribeAssistantClasses('assistant-a', (rows) => values.push(rows), (error) => errors.push(error));
+  const stop = subscribeAssistantClasses(
+    'assistant-a',
+    (rows) => values.push(rows),
+    (error) => errors.push(error),
+  );
   await new Promise(setImmediate);
   const listener = listeners[0];
   listener.next(querySnapshot([['class-a', classData()]], true));
   assert.equal(values.length, 0);
-  listener.next(querySnapshot([['class-a', classData()], ['old', classData({ status: 'archived' })]]));
-  assert.deepEqual(values[0].map(({ id }) => id), ['class-a']);
+  listener.next(
+    querySnapshot([
+      ['class-a', classData()],
+      ['old', classData({ status: 'archived' })],
+    ]),
+  );
+  assert.deepEqual(
+    values[0].map(({ id }) => id),
+    ['class-a'],
+  );
   listener.error(new Error('permission-denied'));
   assert.equal(listener.stopped, true);
   listener.next(querySnapshot([['class-b', classData()]]));
@@ -401,10 +413,18 @@ test('session review summary watches only the selected session owned by the assi
     assert.fail,
   );
   await new Promise(setImmediate);
-  const listener = findListener(listeners, (entry) => docPath(entry) === 'reviewSummaries/session-a');
+  const listener = findListener(
+    listeners,
+    (entry) => docPath(entry) === 'reviewSummaries/session-a',
+  );
   emitDocument(listener, 'session-a', undefined);
   assert.equal(summaries.at(-1).totalSubmitted, 0);
-  emitDocument(listener, 'session-a', { classId: 'class-a', totalSubmitted: 3, positiveCount: 1, failedCount: 1 });
+  emitDocument(listener, 'session-a', {
+    classId: 'class-a',
+    totalSubmitted: 3,
+    positiveCount: 1,
+    failedCount: 1,
+  });
   assert.equal(summaries.at(-1).pendingCount, 1);
   stop();
   assert.equal(listener.stopped, true);

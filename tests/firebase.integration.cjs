@@ -79,7 +79,15 @@ async function client(label) {
   dependencies['./location'] = loadTypeScript('src/lib/location.ts');
   dependencies['./class-access'] = loadTypeScript('src/lib/class-access.ts');
   dependencies['./practicum-policy'] = loadTypeScript('src/lib/practicum-policy.ts', dependencies);
-  for (const module of ['labs', 'classes', 'courses', 'sessions', 'roster', 'participation', 'reviews']) {
+  for (const module of [
+    'labs',
+    'classes',
+    'courses',
+    'sessions',
+    'roster',
+    'participation',
+    'reviews',
+  ]) {
     dependencies['./' + module] = loadTypeScript('src/lib/' + module + '.ts', dependencies);
   }
   dependencies['./notification-triggers'] = {
@@ -170,7 +178,9 @@ before(
     }
     const db = getAdminFirestore(admin);
     courseId = `${aslab.uid}~ppk-${runId}`;
-    await db.doc('courses/' + courseId).set({ name: 'PPK', aslabUid: aslab.uid, status: 'active', activeClassCount: 0 });
+    await db
+      .doc('courses/' + courseId)
+      .set({ name: 'PPK', aslabUid: aslab.uid, status: 'active', activeClassCount: 0 });
     await setPolicy(50);
     await student.completeProfile('Praktikan A', '260001');
     await outsider.completeProfile('Praktikan B', '260002');
@@ -463,11 +473,14 @@ test('only the winning check-in contributes to a session closing concurrently', 
   await otherAssistant.mutate('openSession', ids);
   const sessionRef = doc(student.db, 'sessions', ids.sessionId);
   const attendanceRef = doc(student.db, 'attendances', ids.sessionId + '~' + student.uid);
-  await assert.rejects(firestore.updateDoc(sessionRef, {
-    recap: { present: 1, late: 0, excused: 0 },
-    lastAttendanceChangeId: attendanceRef.id,
-    updatedAt: firestore.serverTimestamp(),
-  }), denied);
+  await assert.rejects(
+    firestore.updateDoc(sessionRef, {
+      recap: { present: 1, late: 0, excused: 0 },
+      lastAttendanceChangeId: attendanceRef.id,
+      updatedAt: firestore.serverTimestamp(),
+    }),
+    denied,
+  );
   const results = await Promise.allSettled([
     student.mutate('checkIn', ids),
     assistant.mutate('closeSession', ids),
@@ -484,11 +497,21 @@ test('only the winning check-in contributes to a session closing concurrently', 
 test('a late check-in after a rejected permit commits the fine and recap together', async () => {
   await setPolicy(50);
   const ids = await locationFixture(Date.now() - 20 * 60_000);
-  const permit = await student.mutate('submitPermit', { ...ids, reason: 'Saya perlu izin untuk mengikuti kegiatan lain.' });
-  await otherAssistant.mutate('decidePermit', { permitId: permit.id, decision: 'rejected', decisionNote: 'Tetap hadir.' });
+  const permit = await student.mutate('submitPermit', {
+    ...ids,
+    reason: 'Saya perlu izin untuk mengikuti kegiatan lain.',
+  });
+  await otherAssistant.mutate('decidePermit', {
+    permitId: permit.id,
+    decision: 'rejected',
+    decisionNote: 'Tetap hadir.',
+  });
   const opening = await otherAssistant.mutate('openSession', ids);
   assert.equal(typeof opening.openingConfirmation, 'string');
-  await otherAssistant.mutate('openSession', { ...ids, openingConfirmation: opening.openingConfirmation });
+  await otherAssistant.mutate('openSession', {
+    ...ids,
+    openingConfirmation: opening.openingConfirmation,
+  });
   const { fineId } = await student.mutate('checkIn', ids);
   const fine = (await getDocFromServer(doc(student.db, 'fines', fineId))).data();
   assert.equal(fine.amount, 10_000);

@@ -59,30 +59,34 @@ export async function changeClass(
     }
 
     // Update each affected master in the same transaction as the class.
-    const masters = await Promise.all(([
-      ['courses', existing?.courseId, courseId],
-      ['labs', existing?.labId, labId],
-    ] as const).map(async ([collection, previous, next]) => {
-      const nextRef = doc(db, collection, next);
-      const nextDoc = (await tx.get(nextRef)).data();
-      if (!nextDoc || (!archiving && nextDoc.status !== 'active'))
-        throw new Error('Pilih mata kuliah dan laboratorium aktif.');
-      if (collection === 'courses' && previous !== next && nextDoc.aslabUid !== uid)
-        throw new Error('Pilih mata kuliah yang kamu kelola.');
-      const changes = [];
-      if (archiving) {
-        changes.push({ ref: nextRef, data: nextDoc, step: -1 });
-      } else if (previous !== next) {
-        changes.push({ ref: nextRef, data: nextDoc, step: 1 });
-        if (previous) {
-          const oldRef = doc(db, collection, previous);
-          const old = (await tx.get(oldRef)).data();
-          if (!old) throw new Error('Referensi kelas sebelumnya tidak ditemukan.');
-          changes.push({ ref: oldRef, data: old, step: -1 });
+    const masters = await Promise.all(
+      (
+        [
+          ['courses', existing?.courseId, courseId],
+          ['labs', existing?.labId, labId],
+        ] as const
+      ).map(async ([collection, previous, next]) => {
+        const nextRef = doc(db, collection, next);
+        const nextDoc = (await tx.get(nextRef)).data();
+        if (!nextDoc || (!archiving && nextDoc.status !== 'active'))
+          throw new Error('Pilih mata kuliah dan laboratorium aktif.');
+        if (collection === 'courses' && previous !== next && nextDoc.aslabUid !== uid)
+          throw new Error('Pilih mata kuliah yang kamu kelola.');
+        const changes = [];
+        if (archiving) {
+          changes.push({ ref: nextRef, data: nextDoc, step: -1 });
+        } else if (previous !== next) {
+          changes.push({ ref: nextRef, data: nextDoc, step: 1 });
+          if (previous) {
+            const oldRef = doc(db, collection, previous);
+            const old = (await tx.get(oldRef)).data();
+            if (!old) throw new Error('Referensi kelas sebelumnya tidak ditemukan.');
+            changes.push({ ref: oldRef, data: old, step: -1 });
+          }
         }
-      }
-      return { next: nextDoc, changes };
-    }));
+        return { next: nextDoc, changes };
+      }),
+    );
     const timestamp = serverTimestamp();
     for (const master of masters.flatMap(({ changes }) => changes)) {
       const count = master.data.activeClassCount;
@@ -99,14 +103,24 @@ export async function changeClass(
       return { id };
     }
     const changes = {
-      ...details, courseName: masters[0].next.name, practicumName: masters[0].next.name,
-      labName: masters[1].next.name, updatedAt: timestamp,
+      ...details,
+      courseName: masters[0].next.name,
+      practicumName: masters[0].next.name,
+      labName: masters[1].next.name,
+      updatedAt: timestamp,
     };
     if (creating) {
       tx.set(ref, {
-        ...changes, aslabUid: uid, assistantUid: uid, asprakUids: [], activeStudentCount: 0,
-        unfinishedSessionCount: 0, openSessionCount: 0, status: 'active',
-        createdAt: timestamp, archivedAt: null,
+        ...changes,
+        aslabUid: uid,
+        assistantUid: uid,
+        asprakUids: [],
+        activeStudentCount: 0,
+        unfinishedSessionCount: 0,
+        openSessionCount: 0,
+        status: 'active',
+        createdAt: timestamp,
+        archivedAt: null,
       });
     } else {
       tx.update(ref, changes);
