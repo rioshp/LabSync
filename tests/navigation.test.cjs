@@ -102,6 +102,9 @@ test('the root stack protects tabs and details by account phase and role', () =>
   assert.deepEqual(rootScreens({ user, phase: 'active', role: 'aslab' }), [
     'index',
     '(tabs)',
+    'aslab/ruangan-lab',
+    'aslab/mata-kuliah',
+    'aslab/kelas-list',
     'aslab/policy',
     'aslab/lab-form',
     'aslab/course-form',
@@ -110,6 +113,7 @@ test('the root stack protects tabs and details by account phase and role', () =>
     'aslab/bulk-kelas',
     'aslab/bulk-praktikan',
     'aslab/bulk-asprak',
+    'aslab/sesi-detail',
   ]);
   assert.deepEqual(rootScreens({ user, phase: 'active', role: 'praktikan' }), [
     'index',
