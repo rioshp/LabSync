@@ -65,16 +65,22 @@ Jalankan dari direktori aplikasi dengan Firebase CLI yang sudah login:
 firebase deploy --only firestore:rules,firestore:indexes --project ppk-praktikum-2026-b0df4
 ```
 
-Aturan ini memakai skema Sprint 2. Data lama yang memakai nama field atau path sesi berbeda perlu migrasi sebelum dipakai di aplikasi. Tunggu indeks siap sebelum menguji jadwal, rekap, dan riwayat. Untuk development build yang kompatibel, jalankan `npx expo start --dev-client` dengan `EXPO_PUBLIC_FIREBASE_EMULATOR_HOST` kosong agar perangkat memakai Firebase aktif.
+Aturan ini memakai skema Sprint 4. Jalankan [panduan cutover data](functions/README.md#migrasi-sesi-dan-data-lama-sprint-4) pada proyek dev/demo yang telah disetujui sebelum aplikasi baru dipakai. Tunggu indeks siap sebelum menguji jadwal, rekap, dan riwayat. Untuk development build yang kompatibel, jalankan `npx expo start --dev-client` dengan `EXPO_PUBLIC_FIREBASE_EMULATOR_HOST` kosong agar perangkat memakai Firebase aktif.
 
-## Demo penerimaan
+## Verifikasi fondasi Sprint 4
+
+Jalankan `npm run typecheck`, `npm run lint`, `npm test`, `npm test --prefix functions`, dan `npm run check --prefix functions`. Uji kode mencakup navigasi tiga peran, sesi root, kebijakan global, dan migrasi dengan fixture. Validasi aplikasi Android dapat memakai `npx expo export --platform android` tanpa membangun binary baru. Pengujian akses terhadap proyek Firebase memakai target dev/demo yang sudah disetujui dan data yang sudah dimigrasikan.
+
+Aslab membuat ruangan dan mengelola kebijakan global. Asprak melihat kelas yang ditugaskan, mengoperasikan sesi dan memutuskan izin. Praktikan membuka jadwal, presensi, dan melihat riwayat. Sesi memakai `sessions/{sessionId}` di root, sementara radius efektif berasal dari `settings/practicumPolicy`.
+
+## Demo penerimaan Sprint 2 (arsip)
 
 1. Dengan build Android, buat pengguna praktikan melalui registrasi email, verifikasi email dan lengkapi profil; ulangi dengan Google. Uji logout, reset, loading, pembatalan, dan masuk ulang.
 2. Dengan akun asisten yang diprovisikan operator, buat kelas dari **Kelas Praktikum**. Buka kelas dan pilih tab **Peserta**, cari dengan NIM atau nama lengkap sesuai profil, lalu konfirmasi peserta yang akan ditambahkan. Buat dua atau lebih sesi dari tab **Sesi**. Gunakan dua perangkat untuk menguji jadwal sesuai kelas, buka sesi, presensi tunggal, rekap realtime, dan penutupan.
 3. Pada sesi lain ajukan izin, ambil keputusan sebagai asisten, dan lihat status pada perangkat praktikan. Uji persetujuan dan penolakan. Setelah sesi pertama selesai, kirim ulasan. Sebagai asisten, buka **Praktikum → pilih kelas → Sesi → Ulasan & AI** pada sesi tersebut untuk melihat ringkasan sentimen. Teks ulasan tersedia untuk praktikan penulis.
 4. Ulangi agar minimal lima perubahan untuk setiap jenis realtime tercatat. Ukur waktu dari keberhasilan aksi sampai status di perangkat kedua; target demo adalah paling lama 3 detik pada koneksi stabil. Uji jaringan putus, restart, pembesaran teks, dan pembaca layar.
 
-## Sprint 3 — lokasi laboratorium dan presensi
+## Sprint 3 — lokasi laboratorium dan presensi (arsip)
 
 Bagian Nandra menambahkan master laboratorium, pemilih wilayah pada peta, aktivitas lab realtime, dan halaman khusus presensi. Modul notifikasi/Profil milik Nuha tetap dipertahankan.
 
