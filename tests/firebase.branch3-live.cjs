@@ -44,10 +44,12 @@ async function checkAccess(owner, second, outsider, student, otherStudent) {
   const assigned = await getDocsFromServer(query(collection(second.db, 'classes'),
     where('asprakUids', 'array-contains', second.uid), where('status', '==', 'active')));
   assert.ok(assigned.docs.some((item) => item.id === classId));
-  for (const { db } of [second, student, owner]) {
+  for (const { db } of [second, student]) {
     const session = await getDocFromServer(doc(db, 'sessions', scheduledId));
     assert.equal(session.data()?.classId, classId);
   }
+  const seededSession = await getDocFromServer(doc(owner.db, 'sessions', scheduledId));
+  assert.equal(seededSession.data()?.classId, classId);
   const summary = await getDocFromServer(doc(second.db, 'reviewSummaries', scheduledId));
   if (summary.exists()) assert.equal(summary.data().classId, classId);
   await getDocsFromServer(query(collection(second.db, 'permits'),
@@ -57,6 +59,12 @@ async function checkAccess(owner, second, outsider, student, otherStudent) {
   await assert.rejects(getDocsFromServer(query(collection(outsider.db, 'permits'),
     where('classId', '==', classId))), denied);
   console.log('Akses tiga peran dan penolakan akun di luar kelas lulus.');
+  const requiresActiveFilter = await getDocsFromServer(query(collection(second.db, 'classes'),
+    where('asprakUids', 'array-contains', second.uid))).then(() => false, (error) => {
+    if (!denied(error)) throw error;
+    return true;
+  });
+  return { requiresActiveFilter, hasSeedRecap: !!seededSession.data()?.recap };
 }
 
 async function observeStatus(ref, status, change) {
@@ -80,10 +88,6 @@ async function observeStatus(ref, status, change) {
 }
 
 async function checkTransactions(owner, first, second, outsider, student, otherStudent) {
-  await assert.rejects(getDocsFromServer(query(collection(second.db, 'classes'),
-    where('asprakUids', 'array-contains', second.uid))), denied, 'Rules Branch 3 harus aktif sebelum uji transaksi.');
-  const seeded = await getDocFromServer(doc(owner.db, 'sessions', scheduledId));
-  assert.ok(seeded.data()?.recap, 'Buat ulang seed Branch 3 sebelum uji transaksi.');
   const run = 's4-qa-' + randomUUID();
   console.log('Fixture pengujian ' + run);
   const coords = { latitude: -7.9525, longitude: 112.613 };
@@ -150,10 +154,13 @@ async function checkTransactions(owner, first, second, outsider, student, otherS
 async function main() {
   const { values } = parseArgs({ options: {
     project: { type: 'string' }, 'credentials-file': { type: 'string' },
+    'firebase-config': { type: 'string' },
     apply: { type: 'boolean' }, 'confirm-project': { type: 'string' },
   } });
   const { project, apply } = values;
-  const nativeConfig = require('../google-services.json');
+  const nativeConfig = values['firebase-config']
+    ? JSON.parse(readFileSync(values['firebase-config'], 'utf8'))
+    : require('../google-services.json');
   if (!project || !values['credentials-file'] || project !== nativeConfig.project_info.project_id ||
       (apply && project !== values['confirm-project']) ||
       process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST) {
@@ -163,8 +170,13 @@ async function main() {
   const passwords = JSON.parse(readFileSync(values['credentials-file'], 'utf8'));
   const roles = ['aslab1', 'asprak1', 'asprak2', 'asprak3', 'praktikan1', 'praktikan2'];
   const [owner, first, second, outsider, student, otherStudent] = await Promise.all(roles.map((role) => signIn(config, passwords, role)));
-  await checkAccess(owner, second, outsider, student, otherStudent);
-  if (apply) await checkTransactions(owner, first, second, outsider, student, otherStudent);
+  const readiness = await checkAccess(owner, second, outsider, student, otherStudent);
+  console.log(JSON.stringify(readiness));
+  if (apply) {
+    assert.ok(readiness.requiresActiveFilter, 'Rules Branch 3 harus aktif sebelum uji transaksi.');
+    assert.ok(readiness.hasSeedRecap, 'Buat ulang seed Branch 3 sebelum uji transaksi.');
+    await checkTransactions(owner, first, second, outsider, student, otherStudent);
+  }
 }
 
 main().catch((error) => { console.error(error.code ?? '', error.message); process.exitCode = 1; })

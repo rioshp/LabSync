@@ -92,7 +92,7 @@ Pakai file login lama untuk mempertahankan password demo atau path baru untuk me
 
 ## Uji operasional sesi langsung ke Firebase
 
-Perintah pertama membaca fixture untuk memeriksa akses tiga peran. Setelah rules Branch 3 dirilis dan seed dibuat ulang, gunakan perintah kedua untuk menguji transaksi. Uji transaksi membuat kelas, lab, mata kuliah, dan sesi baru berawalan `s4-qa-` lalu mengarsipkannya saat selesai. File login tetap di luar repo. Waktu listener SDK dilaporkan untuk melihat sinkronisasi dari klien pengujian.
+Perintah pertama memeriksa akses tiga peran dan menampilkan kesiapan rules serta seed. Setelah keduanya siap, gunakan perintah kedua untuk menguji transaksi. Uji transaksi membuat kelas, lab, mata kuliah, dan sesi baru berawalan `s4-qa-` lalu mengarsipkannya saat selesai. File login tetap di luar repo. Untuk proyek uji terpisah, tambahkan `--firebase-config /path/ke/google-services.json` yang cocok dengan `--project`. Waktu listener SDK dilaporkan untuk melihat sinkronisasi dari klien pengujian.
 
 ```sh
 node tests/firebase.branch3-live.cjs --project "$FIREBASE_DEV_PROJECT_ID" --credentials-file "$DEMO_LOGIN_FILE"
