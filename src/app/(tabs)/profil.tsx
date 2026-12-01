@@ -1,13 +1,6 @@
 import type { User } from '@react-native-firebase/auth';
 import { useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AuthButton, AuthError, AuthField } from '@/components/auth-screen';
@@ -44,7 +37,7 @@ function ProfileContent({ user, profile }: { user: User; profile: UserProfile })
 
   const name = draft.name ?? profile.displayName;
   const nim = draft.nim ?? profile.nim ?? '';
-  const roleLabel = profile.role === 'asisten' ? 'Asisten Praktikum' : 'Praktikan';
+  const roleLabel = { aslab: 'Aslab', asisten: 'Asprak', praktikan: 'Praktikan' }[profile.role];
 
   async function saveProfile() {
     if (busy) return;

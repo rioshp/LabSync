@@ -120,6 +120,13 @@ test('old profile formats and invalid roles cannot unlock academic features', ()
   );
 });
 
+test('Aslab accepts staff profiles with a null NIM only', () => {
+  const { api } = setup();
+  const valid = { displayName: 'Pengelola Lab', accountStatus: 'active', role: 'aslab', nim: null };
+  assert.deepEqual(api.parseUserProfile(valid), valid);
+  assert.equal(api.parseUserProfile({ ...valid, nim: '260001' }), null);
+});
+
 test('adding a password sends the Google account email and ID token to Firebase', async (context) => {
   const { api, user, calls, authInstance } = setup({
     getIdToken: async () => 'test-session-token',
