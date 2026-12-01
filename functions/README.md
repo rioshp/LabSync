@@ -56,4 +56,24 @@ Setelah hasil verifikasi, uji akses tiga peran pada proyek pengujian yang disetu
 node functions/scripts/migrate-sprint4.cjs cleanup --project "$GOOGLE_CLOUD_PROJECT" --manifest "$MIGRATION_MANIFEST" --confirm-project "$GOOGLE_CLOUD_PROJECT"
 ```
 
-`npm test --prefix functions` menguji model dan migrasi dengan data tiruan. `npm run check --prefix functions` memeriksa sintaks CLI.
+## Data uji Sprint 4
+
+Gunakan Application Default Credentials dan proyek dev/demo yang disetujui. Perintah pertama memeriksa data, perintah kedua membuat fixture yang masih kurang. Seed dapat dijalankan ulang dan mempertahankan dokumen yang sudah ada. Fixture memakai email `aslab1@labsync.test`, `aslab2@labsync.test`, `asprak1` sampai `asprak3`, dan `praktikan1` sampai `praktikan2` pada domain yang sama. File `DEMO_LOGIN_FILE` menyimpan password per email dan bisa dipakai ulang jika proses terputus. Simpan file itu di luar repo.
+
+```sh
+node functions/scripts/seed-sprint4.cjs --project "$FIREBASE_DEV_PROJECT_ID"
+node functions/scripts/seed-sprint4.cjs --project "$FIREBASE_DEV_PROJECT_ID" --apply --confirm-project "$FIREBASE_DEV_PROJECT_ID" --credentials-file "$DEMO_LOGIN_FILE"
+```
+
+Untuk mengganti email seed versi lama dan password pada akun yang sudah ada, tambahkan `--reset-demo-login`. Gunakan path file baru untuk membuat password baru. UID akun dan rujukan kelas tetap sama.
+
+## Alih kelola kelas
+
+Salin perintah dari detail kelas atau beri ID kelas dan UID Aslab secara eksplisit. Periksa cakupan perubahan pada dry-run sebelum menjalankan perintah kedua. Operator dengan akses Admin SDK menjalankan alih kelola kelas, enrollment aktif, sesi terjadwal atau terbuka, dan proyeksinya dalam satu transaksi. Riwayat dipertahankan.
+
+```sh
+node functions/scripts/transfer-aslab.cjs --project "$FIREBASE_DEV_PROJECT_ID" --class "$CLASS_ID" --from "$OLD_ASLAB_UID" --to "$NEW_ASLAB_UID"
+node functions/scripts/transfer-aslab.cjs --project "$FIREBASE_DEV_PROJECT_ID" --class "$CLASS_ID" --from "$OLD_ASLAB_UID" --to "$NEW_ASLAB_UID" --apply --confirm-project "$FIREBASE_DEV_PROJECT_ID"
+```
+
+`npm test --prefix functions` menguji model dan skrip operator dengan data tiruan. `npm run check --prefix functions` memeriksa sintaks CLI.
