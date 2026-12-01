@@ -42,6 +42,7 @@ function fixture({ startsAt = Date.now() - 60 * 60_000, denyFirst = false } = {}
         moduleTitle: 'Modul',
         room: 'Ruang',
         pendingPermitCount: 0,
+        recap: { present: 0, late: 0, excused: 0 },
       },
       'labs/lab-a': { latitude: -7, longitude: 110, status: 'active', radiusMeters: 100 },
       'enrollments/class-a~student': { status: 'active' },
@@ -50,26 +51,34 @@ function fixture({ startsAt = Date.now() - 60 * 60_000, denyFirst = false } = {}
   );
   let user = 'student';
   let attempts = 0;
+  let revision = 0;
   const firestore = {
     Timestamp,
     doc: (_db, ...parts) => parts.join('/'),
     serverTimestamp: () => Timestamp.now(),
     runTransaction: async (_db, callback) => {
-      attempts += 1;
-      const writes = new Map();
-      const result = await callback({
-        get: async (path) => {
-          assert.equal(writes.size, 0, 'transaction must read before writing');
-          return { data: () => records.get(path) };
-        },
-        set: (path, data) => writes.set(path, data),
-        update: (path, data) => writes.set(path, { ...records.get(path), ...data }),
-      });
-      if (denyFirst && attempts === 1) {
-        throw Object.assign(new Error('Timing rejected'), { code: 'firestore/permission-denied' });
+      for (let retry = 0; retry < 5; retry += 1) {
+        const attempt = ++attempts;
+        const readRevision = revision;
+        const snapshot = new Map(records);
+        const writes = new Map();
+        const result = await callback({
+          get: async (path) => {
+            assert.equal(writes.size, 0, 'transaction must read before writing');
+            return { data: () => snapshot.get(path) };
+          },
+          set: (path, data) => writes.set(path, data),
+          update: (path, data) => writes.set(path, { ...snapshot.get(path), ...data }),
+        });
+        if (denyFirst && attempt === 1) {
+          throw Object.assign(new Error('Timing rejected'), { code: 'firestore/permission-denied' });
+        }
+        if (revision !== readRevision) continue;
+        writes.forEach((data, path) => records.set(path, data));
+        if (writes.size) revision += 1;
+        return result;
       }
-      writes.forEach((data, path) => records.set(path, data));
-      return result;
+      throw new Error('Transaction did not settle');
     },
   };
   const input = {
@@ -84,11 +93,12 @@ function fixture({ startsAt = Date.now() - 60 * 60_000, denyFirst = false } = {}
     './class-access': loadTypeScript('src/lib/class-access.ts'),
   };
   dependencies['./practicum-policy'] = loadTypeScript('src/lib/practicum-policy.ts', dependencies);
-  const { recordParticipation } = loadTypeScript('src/lib/participation.ts', dependencies);
+  const { decidePermit, recordParticipation } = loadTypeScript('src/lib/participation.ts', dependencies);
   const { changeSession } = loadTypeScript('src/lib/sessions.ts', dependencies);
   return {
     records,
     changeSession,
+    decidePermit,
     setUser: (uid) => {
       user = uid;
     },
@@ -120,6 +130,122 @@ test('late attendance and fine use the global snapshot and retry without duplica
   data.records.set(policyPath, { ...policy, fineAmount: 20_000 });
   await data.checkIn();
   assert.equal(data.records.get('fines/' + id).amount, 10_000);
+  assert.deepEqual(data.records.get('sessions/session-a').recap, { present: 1, late: 1, excused: 0 });
+});
+
+test('check-in exactly at the grace deadline is on time with no fine', async (context) => {
+  const now = Date.UTC(2026, 11, 1, 1, 15);
+  context.mock.method(Date, 'now', () => now);
+  const data = fixture({ startsAt: now - 15 * 60_000 });
+  const { id, fineId } = await data.checkIn();
+  const attendance = data.records.get('attendances/' + id);
+  assert.deepEqual([attendance.attendanceStatus, attendance.lateMinutes, fineId], ['on_time', 0, null]);
+  assert.equal(attendance.graceDeadlineAt.toMillis(), now);
+  assert.equal(data.records.has('fines/' + id), false);
+});
+
+test('late check-in with zero fine still contributes to the late count', async () => {
+  const data = fixture();
+  data.records.set(policyPath, { ...policy, fineAmount: 0 });
+  const { id, fineId } = await data.checkIn();
+  assert.equal(data.records.get('attendances/' + id).attendanceStatus, 'late');
+  assert.equal(data.records.get('sessions/session-a').recap.late, 1);
+  assert.equal(fineId, null);
+  assert.equal(data.records.has('fines/' + id), false);
+});
+
+test('check-in and close racing on the same session leave the snapshot consistent', async () => {
+  const data = fixture();
+  const checkIn = data.checkIn();
+  data.setUser('second');
+  await Promise.allSettled([
+    checkIn,
+    data.changeSession('closeSession', { classId: 'class-a', sessionId: 'session-a' }),
+  ]);
+  const attendance = data.records.get('attendances/session-a~student');
+  const session = data.records.get('sessions/session-a');
+  assert.equal(session.status, 'closed');
+  assert.equal(session.presentCount, Number(!!attendance));
+  assert.equal(session.lateCount, Number(attendance?.attendanceStatus === 'late'));
+  assert.equal(data.records.has('fines/session-a~student'), !!attendance);
+  assert.ok(data.attempts() > 2);
+});
+
+test('opening past grace confirms the current schedule and policy and retries without changes', async () => {
+  const data = fixture();
+  const sessionPath = 'sessions/session-a';
+  const fields = { classId: 'class-a', sessionId: 'session-a' };
+  data.records.get(sessionPath).status = 'scheduled';
+  data.records.get('classes/class-a').openSessionCount = 0;
+  data.setUser('second');
+  const first = await data.changeSession('openSession', fields);
+  assert.ok(first.openingConfirmation);
+  assert.equal(data.records.get(sessionPath).status, 'scheduled');
+  data.records.set(policyPath, { ...policy, gracePeriodMinutes: 20 });
+  const second = await data.changeSession('openSession', { ...fields, openingConfirmation: first.openingConfirmation });
+  assert.notEqual(first.openingConfirmation, second.openingConfirmation);
+  const next = { ...fields, openingConfirmation: second.openingConfirmation };
+  assert.equal((await data.changeSession('openSession', next)).changed, true);
+  assert.equal((await data.changeSession('openSession', next)).changed, false);
+  assert.equal(data.records.get(sessionPath).openedBy, 'second');
+  assert.equal(data.records.get('classes/class-a').openSessionCount, 1);
+});
+
+test('opening preview never writes or publishes the session', async () => {
+  const data = fixture({ startsAt: Date.now() + 60_000 });
+  const path = 'sessions/session-a';
+  data.records.get(path).status = 'scheduled';
+  data.records.get('classes/class-a').openSessionCount = 0;
+  data.setUser('second');
+  const fields = { classId: 'class-a', sessionId: 'session-a', previewOpening: true };
+  assert.equal((await data.changeSession('openSession', fields)).changed, false);
+  assert.equal(data.records.get(path).status, 'scheduled');
+  assert.equal(data.records.has('labSchedules/session-a'), false);
+});
+
+test('a scheduled session from an older seed requires recreation before opening', async () => {
+  const data = fixture();
+  const session = data.records.get('sessions/session-a');
+  session.status = 'scheduled';
+  delete session.recap;
+  data.setUser('second');
+  await assert.rejects(data.changeSession('openSession', { classId: 'class-a', sessionId: 'session-a' }), /penghitung rekap/);
+  assert.equal(session.status, 'scheduled');
+});
+
+test('a server rejection just before the device deadline requires explicit late confirmation', async () => {
+  const data = fixture({ startsAt: Date.now() - (15 * 60_000 - 20_000), denyFirst: true });
+  const path = 'sessions/session-a';
+  data.records.get(path).status = 'scheduled';
+  data.records.get('classes/class-a').openSessionCount = 0;
+  data.setUser('second');
+  const fields = { classId: 'class-a', sessionId: 'session-a' };
+  const retry = await data.changeSession('openSession', fields);
+  assert.ok(retry.openingConfirmation);
+  assert.equal(data.records.get(path).status, 'scheduled');
+  assert.equal(data.records.has('labSchedules/session-a'), false);
+  await data.changeSession('openSession', { ...fields, openingConfirmation: retry.openingConfirmation });
+  assert.equal(data.records.get(path).lateOpenConfirmed, true);
+});
+
+test('approval before close updates the recap while late decisions leave the snapshot intact', async () => {
+  const data = fixture();
+  const path = 'sessions/session-a';
+  for (const id of ['a', 'b']) {
+    data.records.set('permits/' + id, { classId: 'class-a', sessionId: 'session-a', status: 'pending' });
+  }
+  data.records.get(path).pendingPermitCount = 2;
+  await data.checkIn();
+  data.setUser('second');
+  assert.equal((await data.decidePermit({ permitId: 'a', decision: 'approved' })).changed, true);
+  assert.equal((await data.decidePermit({ permitId: 'a', decision: 'approved' })).changed, false);
+  await data.changeSession('closeSession', { classId: 'class-a', sessionId: 'session-a' });
+  await data.decidePermit({ permitId: 'b', decision: 'approved' });
+  const session = data.records.get(path);
+  assert.deepEqual([session.presentCount, session.lateCount, session.excusedCount, session.pendingPermitCount], [1, 1, 1, 0]);
+  assert.equal(data.records.has('fines/b'), false);
+  assert.equal(data.records.has('attendances/b'), false);
+  assert.equal(data.records.get('labSchedules/session-a').status, 'closed');
 });
 
 test('global radius rejects locations formerly covered by the old lab radius', async () => {

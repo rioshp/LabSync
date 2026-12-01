@@ -2,6 +2,8 @@ import { doc, runTransaction, serverTimestamp, Timestamp } from '@react-native-f
 import { createId, firestoreSession, readId, readText } from './firestore-input';
 import { readCoordinates } from './location';
 import { canOperateClass } from './class-access';
+import { firebaseErrorCode } from './firebase-error';
+import { PRACTICUM_POLICY_PATH, readPracticumPolicy } from './practicum-policy';
 
 export type SessionAction =
   'createSession' | 'updateSession' | 'openSession' | 'closeSession' | 'cancelSession';
@@ -42,8 +44,10 @@ export async function changeSession(action: SessionAction, fields: Record<string
   const ref = doc(db, 'sessions', sessionId);
   const requestedSchedule =
     action === 'createSession' || action === 'updateSession' ? sessionSchedule(fields) : null;
+  let nearOpeningDeadline = false;
 
-  return runTransaction(db, async (tx) => {
+  const change = (promptAfterServerRejection = false) => runTransaction(db, async (tx) => {
+    nearOpeningDeadline = false;
     const classData = (await tx.get(classRef)).data();
     const session = (await tx.get(ref)).data();
     const projection = (await tx.get(doc(db, 'labSchedules', sessionId))).data();
@@ -66,7 +70,7 @@ export async function changeSession(action: SessionAction, fields: Record<string
     }
     const schedule = requestedSchedule && {
       ...requestedSchedule,
-      labId: readId(classData.labId ?? fields.labId, 'Laboratorium'),
+      labId: readId(classData.labId, 'Laboratorium'),
     };
     if (action === 'createSession' && session && schedule) {
       if (
@@ -76,7 +80,7 @@ export async function changeSession(action: SessionAction, fields: Record<string
             : session[key] === value,
         )
       )
-        return { id: sessionId };
+        return { id: sessionId, changed: false };
       throw new Error('Permintaan ini sudah dipakai. Buka kembali formulir sesi.');
     }
     if (classData.status !== 'active') throw new Error('Kelas sudah diarsipkan.');
@@ -87,7 +91,7 @@ export async function changeSession(action: SessionAction, fields: Record<string
       action !== 'updateSession' &&
       session?.status === transitions[action].to
     ) {
-      return { status: transitions[action].to };
+      return { status: transitions[action].to, changed: false };
     }
     const labId = schedule?.labId ?? session?.labId;
     if (schedule || action === 'openSession') {
@@ -97,6 +101,20 @@ export async function changeSession(action: SessionAction, fields: Record<string
       if (!lab || lab.status !== 'active')
         throw new Error('Laboratorium tidak aktif. Pilih laboratorium lain.');
       readCoordinates(lab);
+    }
+    let lateOpenConfirmed = false;
+    if (action === 'openSession') {
+      if (session!.status !== 'scheduled') throw new Error('Status sesi sudah berubah.');
+      if (!session!.recap) throw new Error('Sesi belum memiliki penghitung rekap. Buat ulang sesi sebelum membuka.');
+      const policy = readPracticumPolicy((await tx.get(doc(db, PRACTICUM_POLICY_PATH))).data());
+      const startsAt = session!.startsAt.toMillis();
+      const deadline = startsAt + policy.gracePeriodMinutes * 60_000;
+      const now = Date.now();
+      const openingConfirmation = `${sessionId}:${startsAt}:${policy.gracePeriodMinutes}:${policy.fineAmount}`;
+      lateOpenConfirmed = fields.openingConfirmation === openingConfirmation;
+      if (promptAfterServerRejection || (now > deadline && !lateOpenConfirmed)) return { openingConfirmation };
+      if (fields.previewOpening === true) return { changed: false };
+      nearOpeningDeadline = !lateOpenConfirmed && deadline - now <= 120_000;
     }
     const timestamp = serverTimestamp();
     // Publish safe map data with the source session; never expose private class collections.
@@ -133,6 +151,7 @@ export async function changeSession(action: SessionAction, fields: Record<string
         closedBy: null,
         cancelledAt: null,
         pendingPermitCount: 0,
+        recap: { present: 0, late: 0, excused: 0 },
         createdAt: timestamp,
         updatedAt: timestamp,
       };
@@ -143,14 +162,16 @@ export async function changeSession(action: SessionAction, fields: Record<string
         updatedAt: timestamp,
       });
       publish(next);
-      return { id: sessionId };
+      return { id: sessionId, changed: true };
     }
     if (action === 'updateSession' && schedule) {
       if (session!.status !== 'scheduled')
         throw new Error('Hanya sesi terjadwal yang bisa diubah.');
+      if (Object.entries(schedule).every(([key, value]) => value instanceof Timestamp
+        ? session![key]?.toMillis() === value.toMillis() : session![key] === value)) return { changed: false };
       tx.update(ref, { ...schedule, updatedAt: timestamp });
       publish({ ...session, ...schedule });
-      return { updated: true };
+      return { updated: true, changed: true };
     }
     if (action === 'createSession' || action === 'updateSession')
       throw new Error('Jadwal sesi tidak valid.');
@@ -174,11 +195,26 @@ export async function changeSession(action: SessionAction, fields: Record<string
     tx.update(ref, {
       status: transition.to,
       [transition.timestamp]: timestamp,
-      ...(action === 'openSession' ? { openedBy: uid } : {}),
-      ...(action === 'closeSession' ? { closedBy: uid } : {}),
+      ...(action === 'openSession' ? { openedBy: uid, lateOpenConfirmed } : {}),
+      ...(action === 'closeSession' ? {
+        closedBy: uid,
+        presentCount: session!.recap?.present ?? null,
+        lateCount: session!.recap?.late ?? null,
+        excusedCount: session!.recap?.excused ?? null,
+      } : {}),
       updatedAt: timestamp,
     });
     publish({ ...session, status: transition.to });
-    return { status: transition.to };
+    return { status: transition.to, changed: true };
   });
+
+  try {
+    return await change();
+  } catch (error) {
+    if (nearOpeningDeadline && firebaseErrorCode(error) === 'permission-denied') {
+      // The server can cross the deadline before the device clock. Ask again without writing.
+      return change(true);
+    }
+    throw error;
+  }
 }

@@ -22,6 +22,9 @@ export type Session = {
   startsAt: Timestamp;
   endsAt: Timestamp;
   status: AcademicSessionStatus;
+  presentCount?: number | null;
+  lateCount?: number | null;
+  excusedCount?: number | null;
 };
 export type ClassInfo = { name: string; practicumName: string; timeZone: string };
 type Snapshot = {

@@ -145,6 +145,11 @@ export async function recordParticipation(
             updatedAt: timestamp,
           });
         }
+        if (session.recap) tx.update(sessionRef, {
+          recap: { ...session.recap, present: session.recap.present + 1, late: session.recap.late + (late ? 1 : 0) },
+          lastAttendanceChangeId: id,
+          updatedAt: timestamp,
+        });
         return { id, fineId };
       }
       tx.set(permitRef, {
@@ -190,7 +195,7 @@ export async function decidePermit(fields: Record<string, unknown>) {
     if (!permit) throw new Error('Izin tidak ditemukan.');
     if (permit.status !== 'pending') {
       if (permit.status === decision && (permit.decisionNote ?? '') === note) {
-        return { id, status: decision };
+        return { id, status: decision, changed: false };
       }
       throw new Error('Izin sudah diputuskan.');
     }
@@ -209,8 +214,11 @@ export async function decidePermit(fields: Record<string, unknown>) {
     tx.update(sessionRef, {
       pendingPermitCount: session.pendingPermitCount - 1,
       lastPermitChangeId: id,
+      ...(decision === 'approved' && session.recap && ['scheduled', 'open'].includes(session.status) ? {
+        recap: { ...session.recap, excused: session.recap.excused + 1 },
+      } : {}),
       updatedAt: timestamp,
     });
-    return { id, status: decision };
+    return { id, status: decision, changed: true };
   });
 }

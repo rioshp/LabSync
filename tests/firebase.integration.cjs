@@ -423,7 +423,7 @@ test('racing attendance and permit submission cannot record conflicting outcomes
   assert.equal(retained.data().sessionSnapshot.moduleTitle, 'Praktikum 1');
 });
 
-async function locationFixture() {
+async function locationFixture(startsAt = Date.now() + 60_000) {
   const { id: testLabId } = await aslab.mutate('createLab', {
     requestId: randomUUID(),
     name: 'Lab Lokasi',
@@ -452,11 +452,50 @@ async function locationFixture() {
     labId: testLabId,
     moduleTitle: 'Lokasi',
     room: 'Lab Lokasi',
-    startsAt: Date.now() + 60_000,
+    startsAt,
     endsAt: Date.now() + 3_600_000,
   });
   return { classId: testClassId, sessionId: testSessionId, labId: testLabId };
 }
+
+test('only the winning check-in contributes to a session closing concurrently', async () => {
+  const ids = await locationFixture();
+  await otherAssistant.mutate('openSession', ids);
+  const sessionRef = doc(student.db, 'sessions', ids.sessionId);
+  const attendanceRef = doc(student.db, 'attendances', ids.sessionId + '~' + student.uid);
+  await assert.rejects(firestore.updateDoc(sessionRef, {
+    recap: { present: 1, late: 0, excused: 0 },
+    lastAttendanceChangeId: attendanceRef.id,
+    updatedAt: firestore.serverTimestamp(),
+  }), denied);
+  const results = await Promise.allSettled([
+    student.mutate('checkIn', ids),
+    assistant.mutate('closeSession', ids),
+  ]);
+  assert.equal(results[1].status, 'fulfilled');
+  const attendance = await getDocFromServer(attendanceRef);
+  const session = (await getDocFromServer(sessionRef)).data();
+  assert.equal(session.status, 'closed');
+  assert.equal(session.presentCount, Number(attendance.exists()));
+  assert.equal(session.lateCount, 0);
+  assert.equal(session.excusedCount, 0);
+});
+
+test('a late check-in after a rejected permit commits the fine and recap together', async () => {
+  await setPolicy(50);
+  const ids = await locationFixture(Date.now() - 20 * 60_000);
+  const permit = await student.mutate('submitPermit', { ...ids, reason: 'Saya perlu izin untuk mengikuti kegiatan lain.' });
+  await otherAssistant.mutate('decidePermit', { permitId: permit.id, decision: 'rejected', decisionNote: 'Tetap hadir.' });
+  const opening = await otherAssistant.mutate('openSession', ids);
+  assert.equal(typeof opening.openingConfirmation, 'string');
+  await otherAssistant.mutate('openSession', { ...ids, openingConfirmation: opening.openingConfirmation });
+  const { fineId } = await student.mutate('checkIn', ids);
+  const fine = (await getDocFromServer(doc(student.db, 'fines', fineId))).data();
+  assert.equal(fine.amount, 10_000);
+  await assistant.mutate('closeSession', ids);
+  const closed = (await getDocFromServer(doc(student.db, 'sessions', ids.sessionId))).data();
+  assert.deepEqual([closed.presentCount, closed.lateCount, closed.excusedCount], [1, 1, 0]);
+});
 
 test('lab CRUD is role-scoped and projections publish every session transition atomically', async () => {
   const ids = await locationFixture();
