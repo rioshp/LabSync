@@ -62,6 +62,7 @@ export default function AssistantSessionRoute() {
   const showReviews = section === 'Ulasan & AI';
   const attendanceState = useSessionAttendance(
     user?.uid,
+    session?.classId ?? null,
     showReviews ? null : (session?.id ?? null),
   );
   const summaryState = useSessionReviewSummary(

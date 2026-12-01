@@ -26,7 +26,7 @@ import {
 import { firebaseErrorCode } from '@/lib/firebase-error';
 
 export function AuthEntry({ initialMode = 'login' }: { initialMode?: 'login' | 'register' }) {
-  const { user, phase, error: sessionError } = useAuth();
+  const { user, phase, role, error: sessionError } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<'login' | 'register' | 'reset'>(initialMode);
@@ -71,7 +71,6 @@ export function AuthEntry({ initialMode = 'login' }: { initialMode?: 'login' | '
       setMode(next);
     });
   }
-
 
   async function submit(action: 'email' | 'google') {
     if (busy || switching.current) return;
@@ -124,7 +123,9 @@ export function AuthEntry({ initialMode = 'login' }: { initialMode?: 'login' | '
     setNotice('');
   }
 
-  if (!busy && phase === 'active') return <Redirect href="/jadwal" />;
+  if (!busy && phase === 'active') {
+    return <Redirect href={role === 'aslab' ? '/aslab/dashboard' : '/jadwal'} />;
+  }
   if (!busy && user && (phase === 'verify' || phase === 'onboarding' || phase === 'disabled')) {
     return <AccountSetup key={user.uid + phase} />;
   }
@@ -147,7 +148,13 @@ export function AuthEntry({ initialMode = 'login' }: { initialMode?: 'login' | '
             : 'Masuk untuk lihat jadwal dan presensi.'
       }
     >
-      {!resetting ? <AuthTabs active={registering ? 'register' : 'login'} disabled={!!busy || transitioning} onChange={switchMode} /> : null}
+      {!resetting ? (
+        <AuthTabs
+          active={registering ? 'register' : 'login'}
+          disabled={!!busy || transitioning}
+          onChange={switchMode}
+        />
+      ) : null}
 
       <View style={authStyles.form}>
         <AuthField
@@ -168,17 +175,19 @@ export function AuthEntry({ initialMode = 'login' }: { initialMode?: 'login' | '
             icon="lock"
             labelRight={
               <Animated.View style={{ opacity }}>
-              {!registering ? <Pressable
-                accessibilityRole="button"
-                disabled={!!busy}
-                onPress={() => {
-                  setMode('reset');
-                  setError(null);
-                  setNotice('');
-                }}
-              >
-                <Text style={styles.forgotLink}>Lupa password?</Text>
-              </Pressable> : null}
+                {!registering ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={!!busy}
+                    onPress={() => {
+                      setMode('reset');
+                      setError(null);
+                      setNotice('');
+                    }}
+                  >
+                    <Text style={styles.forgotLink}>Lupa password?</Text>
+                  </Pressable>
+                ) : null}
               </Animated.View>
             }
             value={password}

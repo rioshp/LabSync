@@ -1,4 +1,4 @@
-export type Role = 'asisten' | 'praktikan';
+export type Role = 'aslab' | 'asisten' | 'praktikan';
 
 type Profile = {
   displayName: string;
@@ -6,4 +6,4 @@ type Profile = {
 };
 
 export type UserProfile = Profile &
-  ({ role: 'asisten'; nim: null } | { role: 'praktikan'; nim: string });
+  ({ role: 'aslab' | 'asisten'; nim: null } | { role: 'praktikan'; nim: string });

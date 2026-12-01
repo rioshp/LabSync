@@ -48,7 +48,7 @@ test('notifySessionOpened fetches active students and sends session opened push 
     const mockDb = {};
     const mockStore = {
       'classes/class-1': { name: 'Basis Data A', assistantUid: 'assistant-1' },
-      'classes/class-1/sessions/session-1': { moduleTitle: 'Modul 2 SQL Query' },
+      'sessions/session-1': { classId: 'class-1', moduleTitle: 'Modul 2 SQL Query' },
       'pushTokens/student-1': { enabled: true, token: 'ExponentPushToken[student-1-token]' },
       'pushTokens/student-2': { enabled: false, token: 'ExponentPushToken[student-2-disabled]' },
       'pushTokens/student-3': { enabled: true, token: 'ExponentPushToken[student-3-token]' },
@@ -85,7 +85,6 @@ test('notifySessionOpened fetches active students and sends session opened push 
     await notifySessionOpened({ classId: 'class-1', sessionId: 'session-1' });
 
     assert.deepEqual(whereCalls, [
-      ['assistantUid', '==', 'assistant-1'],
       ['classId', '==', 'class-1'],
       ['status', '==', 'active'],
     ]);
@@ -115,7 +114,7 @@ test('notifySessionUpdated sends cancelled and updated notifications', async () 
   try {
     const mockStore = {
       'classes/class-1': { name: 'Algoritma Pemrograman' },
-      'classes/class-1/sessions/session-2': { moduleTitle: 'Modul 3 Sorting' },
+      'sessions/session-2': { classId: 'class-1', moduleTitle: 'Modul 3 Sorting' },
       'pushTokens/student-1': { enabled: true, token: 'ExponentPushToken[student-1-token]' },
     };
 

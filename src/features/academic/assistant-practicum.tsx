@@ -18,7 +18,6 @@ import {
 import { BrandColors, SessionStatusStyles } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
 import { mutationError, mutate, newRequestId } from '@/lib/mutations';
-import type { StudentCandidate } from '@/lib/roster';
 import {
   classLocalDateTime,
   formatSessionRange,
@@ -37,8 +36,6 @@ import { styles } from './assistant-practicum.styles';
 const ARROW_BACK_LIGHT = require('../../../assets/images/arrow-back-light.svg');
 
 type Draft = {
-  name: string;
-  timeZone: string;
   moduleTitle: string;
   room: string;
   labId: string;
@@ -50,7 +47,6 @@ type Draft = {
 };
 
 type Dialog =
-  | { kind: 'class'; item?: AcademicClass }
   | { kind: 'session'; classInfo: AcademicClass; item?: AcademicSession }
   | {
       kind: 'confirm';
@@ -62,8 +58,6 @@ type Dialog =
     };
 
 const EMPTY_DRAFT: Draft = {
-  name: '',
-  timeZone: 'Asia/Jakarta',
   moduleTitle: '',
   room: '',
   labId: '',
@@ -111,19 +105,9 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [activeTimePicker, setActiveTimePicker] = useState<'start' | 'end' | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
-  const [screenMessage, setScreenMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [searchInput, setSearchInput] = useState('');
-  const [searchByName, setSearchByName] = useState(false);
-  const [studentMatches, setStudentMatches] = useState<{
-    classId: string;
-    students: StudentCandidate[];
-  } | null>(null);
-  const [rosterError, setRosterError] = useState<string | null>(null);
-  const [lookingUpStudent, setLookingUpStudent] = useState(false);
   const formLock = useRef(false);
   const confirmLock = useRef(false);
-  const rosterLock = useRef(false);
 
   function openClass(targetClassId: string) {
     router.push({ pathname: '/asisten/kelas', params: { classId: targetClassId } });
@@ -136,25 +120,14 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
     });
   }
 
-  function openClassForm(item?: AcademicClass) {
-    setDraft({
-      ...EMPTY_DRAFT,
-      name: item?.name ?? '',
-      timeZone: item?.timeZone ?? 'Asia/Jakarta',
-      requestId: newRequestId(),
-    });
-    setDialogError(null);
-    setDialog({ kind: 'class', item });
-  }
-
   function openSessionForm(classInfo: AcademicClass, item?: AcademicSession) {
     const todayDate = classLocalDateTime(new Date(), classInfo.timeZone).date;
     const defaultDate = item?.date ?? todayDate;
     setDraft({
       ...EMPTY_DRAFT,
       moduleTitle: item?.module ?? '',
-      room: item?.room ?? '',
-      labId: item?.labId ?? '',
+      room: item?.room ?? classInfo.labName ?? '',
+      labId: classInfo.labId ?? item?.labId ?? '',
       date: defaultDate,
       endDate: defaultDate,
       startTime: item?.startTime ?? '08:00',
@@ -177,35 +150,6 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
     setDialog({ kind: 'confirm', title, message, label, onConfirm, destructive });
   }
 
-  function requestArchiveClass(item: AcademicClass) {
-    if (item.unfinishedSessionCount > 0) {
-      setScreenMessage(
-        `Kelas ${item.name} masih memiliki sesi yang belum selesai. Selesaikan atau batalkan sesi tersebut sebelum mengarsipkan kelas.`,
-      );
-      return;
-    }
-    askForConfirmation(
-      'Arsipkan kelas?',
-      `${item.name} akan dikeluarkan dari daftar kelas aktif. Data dan riwayat tetap tersimpan.`,
-      'Arsipkan',
-      async () => {
-        await mutate('archiveClass', { classId: item.id });
-      },
-    );
-  }
-
-  function requestRemoveStudent(studentUid: string, name: string) {
-    if (!selectedClass) return;
-    askForConfirmation(
-      'Keluarkan peserta?',
-      `${name} tidak lagi melihat jadwal kelas ini. Riwayat yang sudah tercatat tetap tersedia.`,
-      'Keluarkan',
-      async () => {
-        await mutate('removeStudent', { classId: selectedClass.id, studentUid });
-      },
-    );
-  }
-
   function requestCancelSession(item: AcademicSession) {
     askForConfirmation(
       'Batalkan sesi?',
@@ -223,44 +167,28 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
     setDialogError(null);
     setBusy(true);
     try {
-      let createdClassId: string | undefined;
-      if (dialog.kind === 'class') {
-        const { name, timeZone } = draft;
-        if (dialog.item) await mutate('updateClass', { classId: dialog.item.id, name, timeZone });
-        else {
-          const { id } = await mutate<{ id: string }>('createClass', {
-            name,
-            timeZone,
-            requestId: draft.requestId,
-          });
-          createdClassId = id;
-        }
+      if (!draft.labId.trim()) throw new Error('Pilih laboratorium terlebih dahulu.');
+      const { moduleTitle, room } = draft;
+      const startsAt = zonedDateTimeToEpochMs(
+        draft.date,
+        draft.startTime,
+        dialog.classInfo.timeZone,
+      );
+      const endsAt = zonedDateTimeToEpochMs(draft.date, draft.endTime, dialog.classInfo.timeZone);
+      const schedule = {
+        classId: dialog.classInfo.id,
+        moduleTitle,
+        room,
+        startsAt,
+        endsAt,
+        labId: draft.labId,
+      };
+      if (dialog.item) {
+        await mutate('updateSession', { ...schedule, sessionId: dialog.item.id });
       } else {
-        if (!draft.labId.trim()) throw new Error('Pilih laboratorium terlebih dahulu.');
-        const { moduleTitle, room } = draft;
-        const startsAt = zonedDateTimeToEpochMs(
-          draft.date,
-          draft.startTime,
-          dialog.classInfo.timeZone,
-        );
-        const endsAt = zonedDateTimeToEpochMs(draft.date, draft.endTime, dialog.classInfo.timeZone);
-        const schedule = {
-          classId: dialog.classInfo.id,
-          moduleTitle,
-          room,
-          startsAt,
-          endsAt,
-          labId: draft.labId,
-        };
-        if (dialog.item) {
-          await mutate('updateSession', { ...schedule, sessionId: dialog.item.id });
-        } else {
-          await mutate('createSession', { ...schedule, requestId: draft.requestId });
-        }
+        await mutate('createSession', { ...schedule, requestId: draft.requestId });
       }
       setDialog(null);
-      if (createdClassId) openClass(createdClassId);
-      setScreenMessage(null);
     } catch (error) {
       setDialogError(mutationError(error));
     } finally {
@@ -277,7 +205,6 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
     try {
       await dialog.onConfirm();
       setDialog(null);
-      setScreenMessage(null);
     } catch (error) {
       setDialogError(mutationError(error));
     } finally {
@@ -286,65 +213,10 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
     }
   }
 
-  function confirmStudent(candidate: StudentCandidate) {
-    if (!selectedClass) return;
-    const { id: targetClassId, name: className } = selectedClass;
-    const { displayName, nim } = candidate;
-    askForConfirmation(
-      'Tambah peserta?',
-      `${displayName} (NIM ${nim}) akan ditambahkan ke kelas ${className}.`,
-      'Tambah peserta',
-      async () => {
-        await mutate('addStudent', { classId: targetClassId, ...candidate });
-        setSearchInput('');
-        setStudentMatches(null);
-      },
-      false,
-    );
-  }
-
-  async function findStudent() {
-    const term = searchInput.trim();
-    if (!selectedClass || !term || rosterLock.current) return;
-
-    const { id: targetClassId } = selectedClass;
-    rosterLock.current = true;
-    setLookingUpStudent(true);
-    setRosterError(null);
-    setStudentMatches(null);
-    try {
-      if (searchByName) {
-        const students = await mutate<StudentCandidate[]>('lookupStudentsByName', {
-          classId: targetClassId,
-          name: term,
-        });
-        if (students.length) setStudentMatches({ classId: targetClassId, students });
-        else setRosterError('Tidak ada praktikan aktif dengan nama lengkap tersebut.');
-        return;
-      }
-      const candidate = await mutate<{
-        studentUid: string | null;
-        displayName: string | null;
-        nim: string | null;
-      }>('lookupStudent', { classId: targetClassId, nim: term });
-      const { studentUid, displayName, nim } = candidate;
-      if (!studentUid || !displayName || !nim) {
-        setRosterError('Tidak ada akun praktikan aktif dengan NIM tersebut.');
-        return;
-      }
-      confirmStudent({ studentUid, displayName, nim });
-    } catch (error) {
-      setRosterError(mutationError(error));
-    } finally {
-      rosterLock.current = false;
-      setLookingUpStudent(false);
-    }
-  }
-
   if (role !== 'asisten') {
     return (
       <View style={styles.center}>
-        <Text style={styles.cardTitle}>Halaman ini khusus asisten.</Text>
+        <Text style={styles.cardTitle}>Halaman ini khusus Asprak.</Text>
       </View>
     );
   }
@@ -353,14 +225,9 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
     ? ''
     : dialog.kind === 'confirm'
       ? dialog.title
-      : dialog.kind === 'class'
-        ? dialog.item
-          ? 'Ubah kelas praktikum'
-          : 'Kelas praktikum baru'
-        : dialog.item
-          ? 'Ubah jadwal sesi'
-          : 'Sesi baru';
-
+      : dialog.item
+        ? 'Ubah sesi'
+        : 'Buat sesi baru';
   const dialogSubtitle = dialog?.kind === 'session' ? dialog.classInfo.name : undefined;
 
   return (
@@ -409,17 +276,6 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
                     {selectedClass.unfinishedSessionCount} sesi belum selesai
                   </Text>
                 </View>
-                {selectedClass.status === 'active' ? (
-                  <View style={styles.darkActions}>
-                    <SmallButton label="Ubah" onDark onPress={() => openClassForm(selectedClass)} />
-                    <SmallButton
-                      label="Arsipkan"
-                      danger
-                      icon="alert"
-                      onPress={() => requestArchiveClass(selectedClass)}
-                    />
-                  </View>
-                ) : null}
               </View>
             ) : null}
           </View>
@@ -427,30 +283,7 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
 
         <View style={classDetail ? styles.detailBody : styles.section}>
           {!classDetail ? (
-            <AuthButton
-              title="Kelola laboratorium"
-              variant="outline"
-              onPress={() => router.push('/asisten/lab')}
-            />
-          ) : null}
-          {screenMessage ? (
-            <View style={styles.notice}>
-              <Text style={styles.noticeText}>{screenMessage}</Text>
-              <Pressable accessibilityRole="button" onPress={() => setScreenMessage(null)}>
-                <Text style={styles.dismissText}>Tutup</Text>
-              </Pressable>
-            </View>
-          ) : null}
-
-          {!classDetail ? (
             <View style={styles.section}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => openClassForm()}
-                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-              >
-                <Text style={styles.primaryButtonText}>+ Kelas praktikum baru</Text>
-              </Pressable>
               {classesState.loading ? (
                 <Loading label="Memuat kelas..." />
               ) : classesState.error ? (
@@ -458,7 +291,7 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
               ) : classes.length === 0 ? (
                 <EmptyCard
                   title="Belum ada kelas praktikum"
-                  body="Buat kelas untuk menambahkan peserta dan menjadwalkan sesi."
+                  body="Kelas akan muncul setelah Aslab menugaskanmu."
                 />
               ) : (
                 classes.map((item, idx) => {
@@ -543,86 +376,6 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
 
               {classTab === 'Peserta' ? (
                 <View style={styles.section}>
-                  {selectedClass.status === 'active' ? (
-                    <View style={styles.addStudentCard}>
-                      <View style={styles.addStudentRow}>
-                        <View style={styles.searchInputWrap}>
-                          <SymbolView
-                            name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
-                            size={16}
-                            tintColor={BrandColors.muted}
-                          />
-                          <TextInput
-                            accessibilityLabel={
-                              searchByName
-                                ? 'Cari berdasarkan nama lengkap'
-                                : 'Cari berdasarkan NIM'
-                            }
-                            value={searchInput}
-                            onChangeText={(value) => {
-                              setSearchInput(value);
-                              setStudentMatches(null);
-                              setRosterError(null);
-                            }}
-                            placeholder={searchByName ? 'Nama lengkap' : 'NIM praktikan'}
-                            placeholderTextColor={BrandColors.muted}
-                            autoCapitalize={searchByName ? 'words' : 'characters'}
-                            editable={!lookingUpStudent}
-                            maxLength={searchByName ? 100 : 30}
-                            returnKeyType="search"
-                            onSubmitEditing={() => void findStudent()}
-                            style={styles.searchInput}
-                          />
-                        </View>
-                        <Pressable
-                          accessibilityRole="button"
-                          disabled={!searchInput.trim() || lookingUpStudent}
-                          onPress={() => void findStudent()}
-                          style={[
-                            styles.searchButton,
-                            (!searchInput.trim() || lookingUpStudent) && styles.buttonDisabled,
-                          ]}
-                        >
-                          {lookingUpStudent ? (
-                            <ActivityIndicator size="small" color={BrandColors.paper} />
-                          ) : (
-                            <Text style={styles.searchButtonText}>Cari</Text>
-                          )}
-                        </Pressable>
-                      </View>
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={lookingUpStudent}
-                        onPress={() => {
-                          setSearchByName(!searchByName);
-                          setSearchInput('');
-                          setRosterError(null);
-                          setStudentMatches(null);
-                        }}
-                      >
-                        <Text style={styles.linkText}>
-                          {searchByName ? 'Cari berdasarkan NIM' : 'Cari berdasarkan nama lengkap'}
-                        </Text>
-                      </Pressable>
-                      {studentMatches?.classId === selectedClass.id
-                        ? studentMatches.students.map((student) => (
-                            <View key={student.studentUid} style={styles.rosterRow}>
-                              <View style={styles.rosterIdentity}>
-                                <Text style={styles.cardTitle}>{student.displayName}</Text>
-                                <Text style={styles.description}>NIM {student.nim}</Text>
-                              </View>
-                              <SmallButton label="Pilih" onPress={() => confirmStudent(student)} />
-                            </View>
-                          ))
-                        : null}
-                      {rosterError ? (
-                        <Text accessibilityRole="alert" style={styles.errorText}>
-                          {rosterError}
-                        </Text>
-                      ) : null}
-                    </View>
-                  ) : null}
-
                   {rosterState.loading ? (
                     <Loading label="Memuat peserta..." />
                   ) : rosterState.error ? (
@@ -643,19 +396,6 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
                               <Text style={styles.description}>NIM {student.nimSnapshot}</Text>
                             </View>
                           </View>
-                          {selectedClass.status === 'active' ? (
-                            <SmallButton
-                              label="Keluarkan"
-                              danger
-                              icon="trash"
-                              onPress={() =>
-                                requestRemoveStudent(
-                                  student.studentUid,
-                                  student.studentNameSnapshot,
-                                )
-                              }
-                            />
-                          ) : null}
                         </View>
                       ))}
                     </View>
@@ -811,86 +551,67 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
           </>
         ) : dialog ? (
           <>
-            {dialog.kind === 'session' ? (
-              <>
-                <Field
-                  label="Topik / modul"
-                  value={draft.moduleTitle}
-                  onChangeText={(moduleTitle) => setDraft((value) => ({ ...value, moduleTitle }))}
-                  placeholder="Contoh: Pengukuran dasar"
-                  maxLength={120}
-                />
-                <LabSelect
-                  labId={draft.labId}
-                  onChange={(location) => setDraft((value) => ({ ...value, ...location }))}
-                />
-                <DatePickerField
-                  label="Tanggal"
-                  value={draft.date}
-                  onChange={(date) => {
-                    setDraft((value) => ({ ...value, date, endDate: date }));
-                  }}
-                />
-                <View style={styles.timeRow}>
-                  <View style={styles.timeField}>
-                    <TimePickerField
-                      label="Mulai"
-                      value={draft.startTime}
-                      open={activeTimePicker === 'start'}
-                      onToggle={() =>
-                        setActiveTimePicker((prev) => (prev === 'start' ? null : 'start'))
-                      }
-                    />
-                  </View>
-                  <View style={styles.timeField}>
-                    <TimePickerField
-                      label="Selesai"
-                      value={draft.endTime}
-                      open={activeTimePicker === 'end'}
-                      onToggle={() =>
-                        setActiveTimePicker((prev) => (prev === 'end' ? null : 'end'))
-                      }
-                    />
-                  </View>
-                </View>
-                {activeTimePicker === 'start' ? (
-                  <TimePickerPanel
-                    title="Pilih jam mulai"
-                    value={draft.startTime}
-                    onChange={(startTime) => setDraft((value) => ({ ...value, startTime }))}
-                    onDone={() => setActiveTimePicker(null)}
-                  />
-                ) : null}
-                {activeTimePicker === 'end' ? (
-                  <TimePickerPanel
-                    title="Pilih jam selesai"
-                    value={draft.endTime}
-                    onChange={(endTime) => setDraft((value) => ({ ...value, endTime }))}
-                    onDone={() => setActiveTimePicker(null)}
-                  />
-                ) : null}
-                <Text style={styles.formHint}>
-                  Waktu dikirim sesuai zona kelas. Sesi yang sudah dibuka tidak dapat diubah.
-                </Text>
-              </>
+            <Field
+              label="Topik / modul"
+              value={draft.moduleTitle}
+              onChangeText={(moduleTitle) => setDraft((value) => ({ ...value, moduleTitle }))}
+              placeholder="Contoh: Pengukuran dasar"
+              maxLength={120}
+            />
+            {dialog.classInfo.labId ? (
+              <Text style={styles.formHint}>{dialog.classInfo.labName ?? draft.room}</Text>
             ) : (
-              <>
-                <Field
-                  label="Nama kelas praktikum"
-                  value={draft.name}
-                  onChangeText={(name) => setDraft((value) => ({ ...value, name }))}
-                  placeholder="Contoh: Basis Data B"
-                  maxLength={100}
-                />
-                <Field
-                  label="Zona waktu"
-                  value={draft.timeZone}
-                  onChangeText={(timeZone) => setDraft((value) => ({ ...value, timeZone }))}
-                  placeholder="Asia/Jakarta"
-                  autoCapitalize="none"
-                />
-              </>
+              <LabSelect
+                labId={draft.labId}
+                onChange={(location) => setDraft((value) => ({ ...value, ...location }))}
+              />
             )}
+            <DatePickerField
+              label="Tanggal"
+              value={draft.date}
+              onChange={(date) => {
+                setDraft((value) => ({ ...value, date, endDate: date }));
+              }}
+            />
+            <View style={styles.timeRow}>
+              <View style={styles.timeField}>
+                <TimePickerField
+                  label="Mulai"
+                  value={draft.startTime}
+                  open={activeTimePicker === 'start'}
+                  onToggle={() =>
+                    setActiveTimePicker((prev) => (prev === 'start' ? null : 'start'))
+                  }
+                />
+              </View>
+              <View style={styles.timeField}>
+                <TimePickerField
+                  label="Selesai"
+                  value={draft.endTime}
+                  open={activeTimePicker === 'end'}
+                  onToggle={() => setActiveTimePicker((prev) => (prev === 'end' ? null : 'end'))}
+                />
+              </View>
+            </View>
+            {activeTimePicker === 'start' ? (
+              <TimePickerPanel
+                title="Pilih jam mulai"
+                value={draft.startTime}
+                onChange={(startTime) => setDraft((value) => ({ ...value, startTime }))}
+                onDone={() => setActiveTimePicker(null)}
+              />
+            ) : null}
+            {activeTimePicker === 'end' ? (
+              <TimePickerPanel
+                title="Pilih jam selesai"
+                value={draft.endTime}
+                onChange={(endTime) => setDraft((value) => ({ ...value, endTime }))}
+                onDone={() => setActiveTimePicker(null)}
+              />
+            ) : null}
+            <Text style={styles.formHint}>
+              Waktu dikirim sesuai zona kelas. Sesi yang sudah dibuka tidak dapat diubah.
+            </Text>
             {dialogError ? (
               <Text accessibilityRole="alert" style={styles.errorText}>
                 {dialogError}
@@ -949,14 +670,12 @@ function SmallButton({
   label,
   onPress,
   danger = false,
-  onDark = false,
   icon,
   flex = false,
 }: {
   label: string;
   onPress: () => void;
   danger?: boolean;
-  onDark?: boolean;
   icon?: 'trash' | 'alert';
   flex?: boolean;
 }) {
@@ -967,7 +686,6 @@ function SmallButton({
       style={({ pressed }) => [
         styles.smallButton,
         flex && styles.smallButtonFlex,
-        onDark && styles.smallButtonOnDark,
         danger && styles.smallButtonDanger,
         pressed && styles.pressed,
       ]}
@@ -989,7 +707,7 @@ function SmallButton({
           tintColor={BrandColors.danger}
         />
       ) : null}
-      <Text style={[styles.smallButtonText, onDark && styles.smallButtonTextOnDark]}>{label}</Text>
+      <Text style={styles.smallButtonText}>{label}</Text>
     </Pressable>
   );
 }

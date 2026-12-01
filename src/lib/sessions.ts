@@ -1,13 +1,10 @@
 import { doc, runTransaction, serverTimestamp, Timestamp } from '@react-native-firebase/firestore';
 import { createId, firestoreSession, readId, readText } from './firestore-input';
-import { readCoordinates, readRadius } from './location';
+import { readCoordinates } from './location';
+import { canOperateClass } from './class-access';
 
 export type SessionAction =
-  | 'createSession'
-  | 'updateSession'
-  | 'openSession'
-  | 'closeSession'
-  | 'cancelSession';
+  'createSession' | 'updateSession' | 'openSession' | 'closeSession' | 'cancelSession';
 const transitions = {
   openSession: { from: 'scheduled', to: 'open', timestamp: 'openedAt' },
   closeSession: { from: 'open', to: 'closed', timestamp: 'closedAt' },
@@ -15,10 +12,6 @@ const transitions = {
 } as const;
 
 function sessionSchedule(fields: Record<string, unknown>) {
-  if (typeof fields.labId !== 'string' || !fields.labId.trim()) {
-    throw new Error('Pilih laboratorium terlebih dahulu.');
-  }
-  const labId = readId(fields.labId, 'Laboratorium');
   const moduleTitle = readText(fields.moduleTitle, 'Topik', 1, 120);
   const room = readText(fields.room, 'Ruang', 1, 120);
   const { startsAt, endsAt } = fields;
@@ -35,7 +28,6 @@ function sessionSchedule(fields: Record<string, unknown>) {
   return {
     moduleTitle,
     room,
-    labId,
     startsAt: Timestamp.fromMillis(startsAt),
     endsAt: Timestamp.fromMillis(endsAt),
   };
@@ -47,18 +39,35 @@ export async function changeSession(action: SessionAction, fields: Record<string
   const sessionId =
     action === 'createSession' ? createId(uid, fields.requestId) : readId(fields.sessionId, 'Sesi');
   const classRef = doc(db, 'classes', classId);
-  const ref = doc(db, 'classes', classId, 'sessions', sessionId);
-  const schedule =
+  const ref = doc(db, 'sessions', sessionId);
+  const requestedSchedule =
     action === 'createSession' || action === 'updateSession' ? sessionSchedule(fields) : null;
 
   return runTransaction(db, async (tx) => {
     const classData = (await tx.get(classRef)).data();
     const session = (await tx.get(ref)).data();
     const projection = (await tx.get(doc(db, 'labSchedules', sessionId))).data();
-    if (projection && projection.classId !== classId) {
+    const profile = (await tx.get(doc(db, 'users', uid))).data();
+    if (
+      !classData ||
+      profile?.accountStatus !== 'active' ||
+      !canOperateClass(classData, uid, profile.role)
+    ) {
+      throw new Error('Kelas tidak dapat diakses.');
+    }
+    if (profile.role === 'aslab' && (action === 'openSession' || action === 'closeSession')) {
+      throw new Error('Hanya Asprak yang dapat membuka atau menutup sesi.');
+    }
+    if (
+      (session && session.classId !== classId) ||
+      (projection && projection.classId !== classId)
+    ) {
       throw new Error('ID sesi sudah digunakan oleh kelas lain. Buka kembali formulir sesi.');
     }
-    if (!classData || classData.assistantUid !== uid) throw new Error('Kelas tidak dapat diakses.');
+    const schedule = requestedSchedule && {
+      ...requestedSchedule,
+      labId: readId(classData.labId ?? fields.labId, 'Laboratorium'),
+    };
     if (action === 'createSession' && session && schedule) {
       if (
         Object.entries(schedule).every(([key, value]) =>
@@ -71,8 +80,7 @@ export async function changeSession(action: SessionAction, fields: Record<string
       throw new Error('Permintaan ini sudah dipakai. Buka kembali formulir sesi.');
     }
     if (classData.status !== 'active') throw new Error('Kelas sudah diarsipkan.');
-    if (action !== 'createSession' && (!session || session.assistantUid !== uid))
-      throw new Error('Sesi tidak ditemukan.');
+    if (action !== 'createSession' && !session) throw new Error('Sesi tidak ditemukan.');
     if (
       !schedule &&
       action !== 'createSession' &&
@@ -89,34 +97,40 @@ export async function changeSession(action: SessionAction, fields: Record<string
       if (!lab || lab.status !== 'active')
         throw new Error('Laboratorium tidak aktif. Pilih laboratorium lain.');
       readCoordinates(lab);
-      readRadius(lab.radiusMeters);
     }
     const timestamp = serverTimestamp();
     // Publish safe map data with the source session; never expose private class collections.
-    function publish(next: Record<string, unknown>) {
+    const publish = (next: Record<string, unknown>) => {
       if (typeof next.labId !== 'string') return; // Historical sessions may not have a lab yet.
       tx.set(doc(db, 'labSchedules', sessionId), {
         classId,
         sessionId,
-        assistantUid: uid,
+        assistantUid: classData.assistantUid,
+        aslabUid: next.aslabUid ?? null,
         labId: next.labId,
-        practicumName: classData!.practicumName,
-        className: classData!.name,
-        timeZone: classData!.timeZone,
+        practicumName: classData.practicumName,
+        className: classData.name,
+        timeZone: classData.timeZone,
         moduleTitle: next.moduleTitle,
+        room: next.room,
         startsAt: next.startsAt,
         endsAt: next.endsAt,
         status: next.status,
         updatedAt: timestamp,
       });
-    }
+    };
     if (action === 'createSession' && schedule) {
       const next = {
         ...schedule,
-        assistantUid: uid,
+        classId,
+        courseId: classData.courseId ?? null,
+        aslabUid: classData.aslabUid ?? null,
+        assistantUid: classData.assistantUid,
         status: 'scheduled',
         openedAt: null,
         closedAt: null,
+        openedBy: null,
+        closedBy: null,
         cancelledAt: null,
         pendingPermitCount: 0,
         createdAt: timestamp,
@@ -156,6 +170,8 @@ export async function changeSession(action: SessionAction, fields: Record<string
     tx.update(ref, {
       status: transition.to,
       [transition.timestamp]: timestamp,
+      ...(action === 'openSession' ? { openedBy: uid } : {}),
+      ...(action === 'closeSession' ? { closedBy: uid } : {}),
       updatedAt: timestamp,
     });
     publish({ ...session, status: transition.to });

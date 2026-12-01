@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { AuthButton, AuthError, AuthField } from '@/components/auth-screen';
 import { Confirm, styles } from '@/features/participation/ui';
-import { MIN_RADIUS_METERS, MAX_RADIUS_METERS, readCoordinates, readRadius, type Coordinates } from '@/lib/location';
+import { readCoordinates, type Coordinates } from '@/lib/location';
 import MapScene from './map-scene';
 import { LocationStatus } from './location-status';
 import { useDeviceLocation } from './useLabs';
 
-export type LabLocationDraft = Coordinates & { radiusMeters: number };
+export type LabLocationDraft = Coordinates;
 
 export function parseCoordinateInput(value: string) {
   if (!value.trim()) throw new Error('Isi koordinat lokasi terlebih dahulu.');
@@ -18,10 +18,12 @@ export function parseCoordinateInput(value: string) {
 
 export default function LabLocationPicker({
   value,
+  radiusMeters,
   onConfirm,
   onCancel,
 }: {
   value: LabLocationDraft | null;
+  radiusMeters?: number;
   onConfirm: (value: LabLocationDraft) => void;
   onCancel: () => void;
 }) {
@@ -33,11 +35,8 @@ export default function LabLocationPicker({
   const [point, setPoint] = useState<Coordinates | null>(value);
   const [latitude, setLatitude] = useState(value ? String(value.latitude) : '');
   const [longitude, setLongitude] = useState(value ? String(value.longitude) : '');
-  const [radius, setRadius] = useState(String(value?.radiusMeters ?? 50));
   const [focus, setFocus] = useState<Coordinates | null>(value);
   const [error, setError] = useState<string | null>(null);
-  const numericRadius = Number(radius);
-  const validRadius = Number.isFinite(numericRadius) && numericRadius >= MIN_RADIUS_METERS && numericRadius <= MAX_RADIUS_METERS;
   function choose(next: Coordinates) {
     setPoint(next);
     initialized.current = true;
@@ -59,22 +58,18 @@ export default function LabLocationPicker({
         latitude: parseCoordinateInput(latitude),
         longitude: parseCoordinateInput(longitude),
       });
-      onConfirm({ ...coordinates, radiusMeters: readRadius(numericRadius) });
+      onConfirm(coordinates);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lokasi tidak valid.');
     }
   }
   return (
-    <Confirm
-      title="Pilih wilayah laboratorium"
-      onCancel={onCancel}
-      scrollEnabled={!mapTouching}
-    >
+    <Confirm title="Pilih wilayah laboratorium" onCancel={onCancel} scrollEnabled={!mapTouching}>
       <MapScene
         centerPicker
         onMovingChange={setMoving}
         onTouchChange={setMapTouching}
-        draft={point && validRadius ? { ...point, radiusMeters: numericRadius } : null}
+        draft={point && radiusMeters != null ? { ...point, radiusMeters } : null}
         userLocation={location.sample}
         focusPoint={focus}
         onSelectPoint={choose}
@@ -128,30 +123,13 @@ export default function LabLocationPicker({
             />
           </>
         ) : null}
-        <AuthField
-          label="Radius presensi (10–100 meter)"
-          value={radius}
-          onChangeText={setRadius}
-          keyboardType="decimal-pad"
-        />
-        {!validRadius ? (
-          <AuthError message="Isi radius 10–100 meter. Lingkaran disembunyikan sampai nilainya valid." />
+        {radiusMeters != null ? (
+          <Text style={styles.muted}>Radius global {radiusMeters} m</Text>
         ) : null}
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          {[10, 30, 50, 100].map((meters) => (
-            <View key={meters} style={{ flex: 1 }}>
-              <AuthButton
-                title={`${meters} m`}
-                variant="outline"
-                onPress={() => setRadius(String(meters))}
-              />
-            </View>
-          ))}
-        </View>
         <AuthError message={error} />
         <AuthButton
           title="Gunakan lokasi ini"
-          disabled={moving || !validRadius || (!point && !manual)}
+          disabled={moving || (!point && !manual)}
           onPress={confirm}
         />
       </View>

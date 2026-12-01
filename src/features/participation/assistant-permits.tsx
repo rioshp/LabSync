@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useAssistantClasses } from '@/features/academic/useAcademic';
 import { formatDateTime } from '@/features/academic/time';
 import { AuthButton, AuthError, AuthField } from '@/components/auth-screen';
 import { BrandColors } from '@/constants/theme';
@@ -35,11 +36,19 @@ function PermitInbox({ uid }: { uid: string }) {
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
 
-  const constraints = [{ field: 'assistantUid', value: uid }];
-  if (filter !== 'all') constraints.push({ field: 'status', value: filter });
+  const classes = useAssistantClasses();
+  const classIds = classes.value.map((item) => item.id).sort();
+  const constraints = filter === 'all' ? [] : [{ field: 'status', value: filter }];
   const permits = useLive<Permit[]>(
     uid,
-    { kind: 'list', path: 'permits', filters: constraints, order: 'submittedAt', pageSize },
+    {
+      kind: 'list',
+      path: 'permits',
+      classIds,
+      filters: constraints,
+      order: 'submittedAt',
+      pageSize,
+    },
     attempt,
   );
 
@@ -106,7 +115,12 @@ function PermitInbox({ uid }: { uid: string }) {
         })}
       </View>
 
-      <Feedback {...permits} retry={() => setAttempt((n) => n + 1)} />
+      <Feedback
+        {...permits}
+        loading={classes.loading || permits.loading}
+        error={classes.error ?? permits.error}
+        retry={classes.error ? classes.retry : () => setAttempt((n) => n + 1)}
+      />
       {notice ? (
         <View style={local.noticeBox}>
           <Text accessibilityLiveRegion="polite" style={local.noticeText}>
@@ -115,7 +129,9 @@ function PermitInbox({ uid }: { uid: string }) {
         </View>
       ) : null}
 
-      {permits.data?.length === 0 ? <Card title="Tidak ada pengajuan pada daftar ini." /> : null}
+      {!classes.loading && !classes.error && permits.data?.length === 0 ? (
+        <Card title="Tidak ada pengajuan pada daftar ini." />
+      ) : null}
 
       {permits.data?.map((permit) => (
         <Card key={permit.id}>

@@ -10,7 +10,7 @@ service cloud.firestore {
     }
 
     function activeUser() {
-      return hasRole('asisten') || hasRole('praktikan');
+      return hasRole('aslab') || hasRole('asisten') || hasRole('praktikan');
     }
 
     function validCoordinates(data) {
@@ -23,8 +23,30 @@ service cloud.firestore {
       return radius is number && radius >= 10 && radius <= 100;
     }
 
-    function ownsAsAssistant(assistantUid) {
-      return hasRole('asisten') && assistantUid == request.auth.uid;
+
+    function ownsAsAslab(uid) {
+      return hasRole('aslab') && uid == request.auth.uid;
+    }
+
+    function classPath(classId) {
+      return /databases/$(database)/documents/classes/$(classId);
+    }
+
+    function assignedClass(data) {
+      return hasRole('asisten') && request.auth.uid in data.asprakUids;
+    }
+
+    function isAssignedAsprak(classId) {
+      return assignedClass(get(classPath(classId)).data);
+    }
+
+    function classOperator(data) {
+      return ownsAsAslab(data.aslabUid) || assignedClass(data);
+    }
+
+    function activeStaff(uid, role) {
+      let staff = get(/databases/$(database)/documents/users/$(uid)).data;
+      return uid is string && staff.role == role && staff.accountStatus == 'active';
     }
 
     function ownsAsStudent(studentUid) {
@@ -43,12 +65,11 @@ service cloud.firestore {
       return exists(enrollment) && get(enrollment).data.status == 'active';
     }
 
+
     function canReadClassSessions(classId) {
-      let classPath = /databases/$(database)/documents/classes/$(classId);
-      return exists(classPath) && (
-        ownsAsAssistant(get(classPath).data.assistantUid)
-        || (hasRole('praktikan') && get(classPath).data.status == 'active' && activeMember(classId))
-      );
+      let parent = get(classPath(classId)).data;
+      return isAssignedAsprak(classId)
+        || (hasRole('praktikan') && parent.status == 'active' && activeMember(classId));
     }
 
     function verifiedUser(uid) {
@@ -71,9 +92,10 @@ service cloud.firestore {
         && parts[1].matches('^[a-zA-Z0-9_-]{1,128}$');
     }
 
+
     function classOwner(classId, activeOnly) {
-      let data = get(/databases/$(database)/documents/classes/$(classId)).data;
-      return ownsAsAssistant(data.assistantUid) && (!activeOnly || data.status == 'active');
+      let parent = get(classPath(classId)).data;
+      return ownsAsAslab(parent.get('aslabUid', null)) && (!activeOnly || parent.status == 'active');
     }
 
     function classIdFromPair(id) {
@@ -81,20 +103,19 @@ service cloud.firestore {
       return parts.size() == 2 ? parts[0] : parts[0] + '~' + parts[1];
     }
 
-    function recentStudentLookup(field, value) {
-      let lookup = get(/databases/$(database)/documents/studentLookups/$(request.auth.uid)).data;
-      return hasRole('asisten') && lookup.get(field, '') == value
-        && lookup.updatedAt + duration.value(1, 'm') >= request.time
-        && classOwner(lookup.classId, true);
+
+    function validProfileEmail(data) {
+      return !('email' in data) || (request.auth.token.get('email', null) is string
+        && data.email == request.auth.token.email.lower());
     }
 
     // A profile and its NIM reservation must be created together.
     function validStudentProfile(uid, profile) {
       let key = /databases/$(database)/documents/studentKeys/$(profile.nim);
-      return profile.keys().hasOnly(['displayName', 'role', 'accountStatus', 'nim', 'createdAt', 'updatedAt'])
+      return profile.keys().hasOnly(['displayName', 'role', 'accountStatus', 'nim', 'email', 'createdAt', 'updatedAt'])
         && validText(profile.displayName, 100)
         && profile.role == 'praktikan' && profile.accountStatus == 'active'
-        && validNim(profile.nim)
+        && validNim(profile.nim) && validProfileEmail(profile)
         && profile.createdAt == request.time && profile.updatedAt == request.time
         && !exists(key) && getAfter(key).data.studentUid == uid;
     }
@@ -108,16 +129,16 @@ service cloud.firestore {
 
     match /users/{uid} {
       allow get: if (request.auth != null && request.auth.uid == uid)
-        || (resource != null && resource.data.role == 'praktikan'
-          && resource.data.accountStatus == 'active' && recentStudentLookup('nim', resource.data.nim)
-          && get(/databases/$(database)/documents/studentKeys/$(resource.data.nim)).data.studentUid == uid);
-      allow list: if request.query.limit <= 10
-        && resource.data.role == 'praktikan' && resource.data.accountStatus == 'active'
-        && recentStudentLookup('name', resource.data.displayName);
+        || (hasRole('aslab') && resource.data.accountStatus == 'active'
+          && resource.data.role in ['praktikan', 'asisten', 'aslab']);
+      allow list: if hasRole('aslab') && request.query.limit <= 100
+        && resource.data.accountStatus == 'active' && resource.data.role in ['asisten', 'aslab'];
       allow create: if verifiedUser(uid) && validStudentProfile(uid, request.resource.data);
       allow update: if verifiedUser(uid) && resource.data.accountStatus == 'active'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'nim', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'nim', 'email', 'updatedAt'])
         && validText(request.resource.data.displayName, 100)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email'])
+          || ('email' in request.resource.data && validProfileEmail(request.resource.data)))
         && request.resource.data.updatedAt == request.time
         && (request.resource.data.nim == resource.data.nim
           || (resource.data.role == 'praktikan'
@@ -145,102 +166,77 @@ service cloud.firestore {
       }
       allow create: if validReservation();
       allow delete: if validRelease();
-      allow get: if recentStudentLookup('nim', nim);
+      allow get: if hasRole('aslab');
     }
 
-    match /studentLookups/{uid} {
-      function validLookup(data) {
-        return request.auth.uid == uid
-          && data.keys().hasOnly(['classId', 'nim', 'name', 'windowStartedAt', 'count', 'updatedAt'])
-          && classOwner(data.classId, true)
-          && (('nim' in data && !('name' in data) && validNim(data.nim))
-            || ('name' in data && !('nim' in data) && validText(data.name, 100)))
+
+    function policyPath() {
+      return /databases/$(database)/documents/settings/practicumPolicy;
+    }
+
+    function practicumPolicy() {
+      return get(policyPath()).data;
+    }
+
+    match /settings/practicumPolicy {
+      function validPolicy(data) {
+        return data.keys().hasOnly(['radiusMeters', 'gracePeriodMinutes', 'fineAmount', 'updatedBy', 'updatedAt'])
+          && validRadius(data.radiusMeters)
+          && data.gracePeriodMinutes is int && data.gracePeriodMinutes >= 0 && data.gracePeriodMinutes <= 120
+          && data.fineAmount is int && data.fineAmount >= 0
+          && data.updatedBy == request.auth.uid && data.updatedAt == request.time;
+      }
+      allow get: if activeUser();
+      allow create, update: if hasRole('aslab') && validPolicy(request.resource.data);
+    }
+
+    match /courses/{courseId} {
+      function validCourse(data) {
+        return data.keys().hasOnly(['name', 'code', 'aslabUid', 'status', 'createdAt', 'updatedAt', 'archivedAt'])
+          && validText(data.name, 100) && data.get('code', '') is string && data.get('code', '').size() <= 30
           && data.updatedAt == request.time;
       }
-      allow get: if ownsAsAssistant(uid);
-      allow create: if validLookup(request.resource.data)
-        && request.resource.data.windowStartedAt == request.time && request.resource.data.count == 1;
-      allow update: if validLookup(request.resource.data) && (
-        (request.time < resource.data.windowStartedAt + duration.value(1, 'm')
-          && request.resource.data.windowStartedAt == resource.data.windowStartedAt
-          && request.resource.data.count == resource.data.count + 1
-          && request.resource.data.count <= 20)
-        || (request.time >= resource.data.windowStartedAt + duration.value(1, 'm')
-          && request.resource.data.windowStartedAt == request.time && request.resource.data.count == 1)
-      );
-    }
-
-    match /practicums/{practicumId} {
-      function validNewPracticum(data) {
-        return data.keys().hasOnly(['name', 'assistantUid', 'status', 'createdAt', 'updatedAt',
-          'archivedAt', 'activeClassCount', 'totalClassCount'])
-          && validText(data.name, 100) && data.status == 'active'
-          && data.createdAt == request.time && data.updatedAt == request.time
-          && data.archivedAt == null && data.activeClassCount == 0 && data.totalClassCount == 0;
-      }
-      function validClassCountChange(before, after) {
-        let classPath = /databases/$(database)/documents/classes/$(after.lastClassChangeId);
-        let changed = getAfter(classPath).data;
-        return changed.practicumId == practicumId && changed.assistantUid == request.auth.uid
-          && changed.updatedAt == request.time
-          && ((!exists(classPath) && changed.status == 'active'
-               && after.activeClassCount == before.activeClassCount + 1
-               && after.totalClassCount == before.totalClassCount + 1 && after.totalClassCount <= 100)
-            || (get(classPath).data.status == 'active' && changed.status == 'archived'
-                && after.activeClassCount == before.activeClassCount - 1
-                && after.totalClassCount == before.totalClassCount && after.activeClassCount >= 0));
-      }
-      allow get: if (resource != null && ownsAsAssistant(resource.data.assistantUid))
-        || (resource == null && hasRole('asisten') && ownCreateId(practicumId));
-      allow list: if ownsAsAssistant(resource.data.assistantUid);
-      allow create: if ownsAsAssistant(request.resource.data.assistantUid)
-        && ownCreateId(practicumId) && validNewPracticum(request.resource.data);
-      allow update: if ownsAsAssistant(resource.data.assistantUid)
-        && resource.data.status == 'active' && request.resource.data.updatedAt == request.time
-        && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt'])
-            && validText(request.resource.data.name, 100))
+      allow read: if activeUser();
+      allow create: if ownsAsAslab(request.resource.data.aslabUid) && ownCreateId(courseId)
+        && validCourse(request.resource.data) && request.resource.data.status == 'active'
+        && request.resource.data.createdAt == request.time && request.resource.data.archivedAt == null;
+      allow update: if ownsAsAslab(resource.data.aslabUid) && resource.data.status == 'active'
+        && validCourse(request.resource.data) && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'code', 'updatedAt'])
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'archivedAt', 'updatedAt'])
-            && resource.data.activeClassCount == 0 && request.resource.data.status == 'archived'
-            && request.resource.data.archivedAt == request.time)
-          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'activeClassCount', 'totalClassCount', 'lastClassChangeId', 'updatedAt'])
-              && validClassCountChange(resource.data, request.resource.data)));
+            && request.resource.data.status == 'archived' && request.resource.data.archivedAt == request.time)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aslabUid', 'updatedAt'])
+            && activeStaff(request.resource.data.aslabUid, 'aslab'))
+        );
     }
 
     match /classes/{classId} {
+      function validAsprak(uids) {
+        return uids is list && uids.size() <= 2 && uids.toSet().size() == uids.size()
+          && (uids.size() == 0 || activeStaff(uids[0], 'asisten'))
+          && (uids.size() < 2 || activeStaff(uids[1], 'asisten'));
+      }
       function validClassDetails(data) {
-        return validText(data.name, 100) && validText(data.timeZone, 100);
-      }
-      function activePracticum(practicumId) {
-        let parent = get(/databases/$(database)/documents/practicums/$(practicumId)).data;
-        return parent.status == 'active' && parent.assistantUid == request.auth.uid;
-      }
-      function pairedPracticumCount(practicumId, step) {
-        let path = /databases/$(database)/documents/practicums/$(practicumId);
-        let before = get(path).data;
-        let after = getAfter(path).data;
-        return before.status == 'active' && before.assistantUid == request.auth.uid
-          && after.lastClassChangeId == classId && after.updatedAt == request.time
-          && after.activeClassCount == before.activeClassCount + step;
-      }
-      function validLegacyClassParent(data) {
-        let parent = get(/databases/$(database)/documents/practicums/$(data.practicumId)).data;
-        return data.practicumName == parent.name && pairedPracticumCount(data.practicumId, 1);
+        let course = get(/databases/$(database)/documents/courses/$(data.courseId)).data;
+        let lab = get(/databases/$(database)/documents/labs/$(data.labId)).data;
+        return validText(data.name, 100) && validText(data.timeZone, 100)
+          && course.status == 'active' && course.aslabUid == data.aslabUid
+          && course.name == data.courseName && course.name == data.practicumName
+          && lab.status == 'active' && data.labName == lab.name;
       }
       function validNewClass(data) {
-        return data.keys().hasOnly(['practicumId', 'practicumName', 'assistantUid', 'name',
-          'timeZone', 'status', 'createdAt', 'updatedAt', 'archivedAt', 'unfinishedSessionCount'])
-          && validClassDetails(data)
+        return data.keys().hasOnly(['name', 'timeZone', 'courseId', 'courseName', 'practicumName',
+          'labId', 'labName', 'aslabUid', 'assistantUid', 'asprakUids', 'status', 'createdAt', 'updatedAt',
+          'archivedAt', 'unfinishedSessionCount', 'activeStudentCount'])
+          && validClassDetails(data) && validAsprak(data.asprakUids) && data.assistantUid == data.aslabUid
           && data.status == 'active' && data.createdAt == request.time
           && data.updatedAt == request.time && data.archivedAt == null
-          && data.unfinishedSessionCount == 0
-          && ((data.practicumId == null && data.practicumName == data.name)
-            || (data.practicumId is string && validLegacyClassParent(data)));
+          && data.unfinishedSessionCount == 0 && data.activeStudentCount == 0;
       }
       function validSessionCountChange(before, after) {
-        let path = /databases/$(database)/documents/classes/$(classId)/sessions/$(after.lastSessionChangeId);
+        let path = sessionPath(after.lastSessionChangeId);
         let changed = getAfter(path).data;
-        return before.status == 'active' && changed.assistantUid == request.auth.uid
+        return before.status == 'active' && changed.classId == classId
           && changed.updatedAt == request.time && after.unfinishedSessionCount >= 0
           && ((!exists(path) && changed.status == 'scheduled'
               && after.unfinishedSessionCount == before.unfinishedSessionCount + 1)
@@ -248,153 +244,169 @@ service cloud.firestore {
               && ((get(path).data.status == 'open' && changed.status == 'closed')
                 || (get(path).data.status == 'scheduled' && changed.status == 'cancelled'))));
       }
-      function validClassUpdate(before, after) {
+      function validEnrollmentCountChange(before, after) {
+        let path = /databases/$(database)/documents/enrollments/$(after.lastEnrollmentChangeId);
+        let next = getAfter(path).data;
+        return next.classId == classId && next.updatedAt == request.time && after.activeStudentCount >= 0
+          && ((next.status == 'active' && (!exists(path) || get(path).data.status == 'removed')
+              && after.activeStudentCount == before.activeStudentCount + 1)
+            || (next.status == 'removed' && get(path).data.status == 'active'
+              && after.activeStudentCount == before.activeStudentCount - 1));
+      }
+      function validOwnerUpdate(before, after) {
         let changed = after.diff(before).affectedKeys();
-        return after.updatedAt == request.time && (
-          (before.practicumId is string && changed.hasOnly(['practicumName', 'updatedAt'])
-            && after.practicumName == getAfter(
-              /databases/$(database)/documents/practicums/$(before.practicumId)
-            ).data.name)
-          || (before.status == 'active' && before.practicumId == null
-            && changed.hasOnly(['name', 'practicumName', 'timeZone', 'updatedAt'])
-            && validClassDetails(after) && after.practicumName == after.name)
-          || (before.status == 'active' && before.practicumId is string
-            && changed.hasOnly(['name', 'timeZone', 'updatedAt'])
-            && validClassDetails(after) && activePracticum(before.practicumId))
-          || (before.status == 'active' && changed.hasOnly(['status', 'archivedAt', 'updatedAt'])
-            && before.unfinishedSessionCount == 0 && after.status == 'archived'
-            && after.archivedAt == request.time
-            && (before.practicumId == null || pairedPracticumCount(before.practicumId, -1)))
-          || (changed.hasOnly(['unfinishedSessionCount', 'lastSessionChangeId', 'updatedAt'])
-            && validSessionCountChange(before, after))
+        return before.status == 'active' && after.updatedAt == request.time && (
+          (changed.hasOnly(['name', 'courseId', 'courseName', 'practicumName', 'labId', 'labName', 'timeZone', 'updatedAt'])
+            && validClassDetails(after))
+          || (changed.hasOnly(['status', 'archivedAt', 'updatedAt']) && before.unfinishedSessionCount == 0
+            && after.status == 'archived' && after.archivedAt == request.time)
+          || (changed.hasOnly(['asprakUids', 'updatedAt']) && validAsprak(after.asprakUids))
+          || (changed.hasOnly(['activeStudentCount', 'lastEnrollmentChangeId', 'updatedAt'])
+            && validEnrollmentCountChange(before, after))
         );
       }
-      allow get: if (resource != null && (ownsAsAssistant(resource.data.assistantUid)
-        || (hasRole('praktikan') && resource.data.status == 'active' && activeMember(classId))))
-        || (resource == null && hasRole('asisten') && ownCreateId(classId));
-      allow list: if ownsAsAssistant(resource.data.assistantUid);
-      allow create: if ownsAsAssistant(request.resource.data.assistantUid)
+      allow get: if (resource != null && (classOperator(resource.data)
+           || (hasRole('praktikan') && resource.data.status == 'active' && activeMember(classId))))
+        || (resource == null && hasRole('aslab') && ownCreateId(classId));
+      allow list: if classOperator(resource.data);
+      allow create: if ownsAsAslab(request.resource.data.aslabUid)
         && ownCreateId(classId) && validNewClass(request.resource.data);
-      allow update: if ownsAsAssistant(resource.data.assistantUid)
-        && validClassUpdate(resource.data, request.resource.data);
+      allow update: if ownsAsAslab(resource.data.aslabUid)
+        && validOwnerUpdate(resource.data, request.resource.data);
+      allow update: if classOperator(resource.data)
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'unfinishedSessionCount', 'lastSessionChangeId', 'updatedAt'])
+        && validSessionCountChange(resource.data, request.resource.data);
+    }
 
-      match /sessions/{sessionId} {
-        function activeOwnedClass() {
-          let parent = get(/databases/$(database)/documents/classes/$(classId)).data;
-          return parent.status == 'active' && ownsAsAssistant(parent.assistantUid);
-        }
-        function pairedSessionCount(step) {
-          let path = /databases/$(database)/documents/classes/$(classId);
-          let before = get(path).data;
-          let after = getAfter(path).data;
-          return after.lastSessionChangeId == sessionId && after.updatedAt == request.time
-            && after.unfinishedSessionCount == before.unfinishedSessionCount + step;
-        }
-        function validSchedule(data) {
-          return validText(data.moduleTitle, 120) && validText(data.room, 120)
-            && data.startsAt is timestamp && data.endsAt is timestamp
-            && data.endsAt > data.startsAt
-            && data.labId is string
-            && get(/databases/$(database)/documents/labs/$(data.labId)).data.status == 'active'
-            && validRadius(get(/databases/$(database)/documents/labs/$(data.labId)).data.radiusMeters);
-        }
-        function validNewSession(data) {
-          return data.keys().hasOnly(['assistantUid', 'moduleTitle', 'room', 'startsAt', 'endsAt',
-            'status', 'openedAt', 'closedAt', 'cancelledAt', 'pendingPermitCount', 'createdAt', 'updatedAt', 'labId'])
-            && validSchedule(data) && data.assistantUid == request.auth.uid
-            && data.status == 'scheduled' && data.openedAt == null && data.closedAt == null
-            && data.cancelledAt == null && data.pendingPermitCount == 0
-            && data.createdAt == request.time && data.updatedAt == request.time
-            && pairedSessionCount(1);
-        }
-        function validSessionUpdate(before, after) {
-          let changed = after.diff(before).affectedKeys();
-          return after.updatedAt == request.time && (
-            (before.status == 'scheduled'
-              && changed.hasOnly(['moduleTitle', 'room', 'startsAt', 'endsAt', 'labId', 'updatedAt'])
-              && validSchedule(after))
-            || (before.status == 'scheduled' && after.status == 'open'
-              && changed.hasOnly(['status', 'openedAt', 'updatedAt'])
-              && after.openedAt == request.time && validSchedule(after))
-            || (before.status == 'open' && after.status == 'closed'
-              && changed.hasOnly(['status', 'closedAt', 'updatedAt'])
-              && after.closedAt == request.time && pairedSessionCount(-1))
-            || (before.status == 'scheduled' && after.status == 'cancelled'
-              && changed.hasOnly(['status', 'cancelledAt', 'updatedAt'])
-              && before.pendingPermitCount == 0 && after.cancelledAt == request.time
-              && pairedSessionCount(-1))
-          );
-        }
-        function validPermitCountChange(before, after) {
-          let path = /databases/$(database)/documents/permits/$(after.lastPermitChangeId);
-          let nextPermit = getAfter(path).data;
-          return after.diff(before).affectedKeys().hasOnly(['pendingPermitCount', 'lastPermitChangeId', 'updatedAt'])
-            && after.updatedAt == request.time && after.pendingPermitCount >= 0
-            && nextPermit.classId == classId && nextPermit.sessionId == sessionId
-            && nextPermit.assistantUid == before.assistantUid
-            && ((!exists(path) && nextPermit.studentUid == request.auth.uid
-                && nextPermit.status == 'pending' && nextPermit.submittedAt == request.time
-                && after.pendingPermitCount == before.pendingPermitCount + 1)
-              || (ownsAsAssistant(before.assistantUid)
-                && get(path).data.status == 'pending' && nextPermit.status in ['approved', 'rejected']
-                && nextPermit.decidedAt == request.time && nextPermit.decidedBy == request.auth.uid
-                && after.pendingPermitCount == before.pendingPermitCount - 1));
-        }
-        allow read: if canReadClassSessions(classId);
-        allow get: if hasRole('praktikan') && hasAttendanceForSession(classId, sessionId);
-        function pairedLabSchedule(data) {
-          let path = /databases/$(database)/documents/labSchedules/$(sessionId);
-          return !('labId' in data) || (getAfter(path).data.classId == classId
-            && validLabSchedule(getAfter(path).data, sessionId));
-        }
-        allow create: if activeOwnedClass() && ownCreateId(sessionId)
-          && validNewSession(request.resource.data) && pairedLabSchedule(request.resource.data);
-        allow update: if activeOwnedClass() && resource.data.assistantUid == request.auth.uid
-          && validSessionUpdate(resource.data, request.resource.data) && pairedLabSchedule(request.resource.data);
-        allow update: if request.auth != null
-          && validPermitCountChange(resource.data, request.resource.data);
+    match /sessions/{sessionId} {
+      function pairedSessionCount(data, step) {
+        let path = classPath(data.classId);
+        let before = get(path).data;
+        let after = getAfter(path).data;
+        return after.lastSessionChangeId == sessionId && after.updatedAt == request.time
+          && after.unfinishedSessionCount == before.unfinishedSessionCount + step;
       }
+      function validSchedule(data, parent) {
+        let lab = get(/databases/$(database)/documents/labs/$(data.labId)).data;
+        return validText(data.moduleTitle, 120) && validText(data.room, 120)
+          && data.startsAt is timestamp && data.endsAt is timestamp && data.endsAt > data.startsAt
+          && data.labId is string && lab.status == 'active'
+          && (parent.get('labId', null) == null || data.labId == parent.labId);
+      }
+      function validNewSession(data) {
+        let parent = get(classPath(data.classId)).data;
+        return parent.status == 'active' && classOperator(parent)
+          && data.keys().hasOnly(['classId', 'courseId', 'aslabUid', 'assistantUid', 'moduleTitle',
+            'room', 'startsAt', 'endsAt', 'status', 'openedAt', 'closedAt', 'cancelledAt',
+            'openedBy', 'closedBy', 'pendingPermitCount', 'createdAt', 'updatedAt', 'labId'])
+          && validSchedule(data, parent) && data.assistantUid == parent.assistantUid
+          && data.aslabUid == parent.get('aslabUid', null) && data.courseId == parent.get('courseId', null)
+          && data.status == 'scheduled' && data.openedAt == null && data.closedAt == null
+          && data.openedBy == null && data.closedBy == null && data.cancelledAt == null
+          && data.pendingPermitCount == 0 && data.createdAt == request.time && data.updatedAt == request.time
+          && pairedSessionCount(data, 1);
+      }
+      function validSessionUpdate(before, after) {
+        let parent = get(classPath(before.classId)).data;
+        let changed = after.diff(before).affectedKeys();
+        return parent.status == 'active' && classOperator(parent) && after.updatedAt == request.time && (
+          (before.status == 'scheduled'
+            && changed.hasOnly(['moduleTitle', 'room', 'startsAt', 'endsAt', 'labId', 'updatedAt'])
+            && validSchedule(after, parent))
+          || (before.status == 'scheduled' && after.status == 'open' && assignedClass(parent)
+            && changed.hasOnly(['status', 'openedAt', 'openedBy', 'updatedAt'])
+            && after.openedAt == request.time && after.openedBy == request.auth.uid && validSchedule(after, parent))
+          || (before.status == 'open' && after.status == 'closed' && assignedClass(parent)
+            && changed.hasOnly(['status', 'closedAt', 'closedBy', 'updatedAt'])
+            && after.closedAt == request.time && after.closedBy == request.auth.uid && pairedSessionCount(after, -1))
+          || (before.status == 'scheduled' && after.status == 'cancelled'
+            && changed.hasOnly(['status', 'cancelledAt', 'updatedAt'])
+            && before.pendingPermitCount == 0 && after.cancelledAt == request.time && pairedSessionCount(after, -1))
+        );
+      }
+      function validPermitCountChange(before, after) {
+        let path = /databases/$(database)/documents/permits/$(after.lastPermitChangeId);
+        let next = getAfter(path).data;
+        return after.diff(before).affectedKeys().hasOnly(['pendingPermitCount', 'lastPermitChangeId', 'updatedAt'])
+          && after.updatedAt == request.time && after.pendingPermitCount >= 0
+          && next.classId == before.classId && next.sessionId == sessionId
+          && next.assistantUid == before.assistantUid
+          && ((!exists(path) && next.studentUid == request.auth.uid && next.status == 'pending'
+              && next.submittedAt == request.time && after.pendingPermitCount == before.pendingPermitCount + 1)
+            || (isAssignedAsprak(before.classId) && get(path).data.status == 'pending'
+              && next.status in ['approved', 'rejected'] && next.decidedAt == request.time
+              && next.decidedBy == request.auth.uid && after.pendingPermitCount == before.pendingPermitCount - 1));
+      }
+      function pairedLabSchedule(data) {
+        let path = /databases/$(database)/documents/labSchedules/$(sessionId);
+        return data.get('labId', null) == null || (getAfter(path).data.classId == data.classId
+          && validLabSchedule(getAfter(path).data, sessionId));
+      }
+      allow read: if ownsAsAslab(resource.data.aslabUid)
+        || canReadClassSessions(resource.data.classId);
+      allow get: if (resource == null && ownCreateId(sessionId) && (hasRole('aslab') || hasRole('asisten')))
+        || (hasRole('praktikan') && hasAttendanceForSession(resource.data.classId, sessionId));
+      allow create: if ownCreateId(sessionId) && validNewSession(request.resource.data)
+        && pairedLabSchedule(request.resource.data);
+      allow update: if validSessionUpdate(resource.data, request.resource.data)
+        && pairedLabSchedule(request.resource.data);
+      allow update: if request.auth != null && validPermitCountChange(resource.data, request.resource.data);
+    }
+
+
+    function ownsAcademicRecord(data) {
+      return ownsAsAslab(data.aslabUid)
+        || isAssignedAsprak(data.classId) || ownsAsStudent(data.studentUid);
     }
 
     match /enrollments/{enrollmentId} {
+      function pairedEnrollmentCount(data, step) {
+        let path = classPath(data.classId);
+        let before = get(path).data;
+        let after = getAfter(path).data;
+        return after.lastEnrollmentChangeId == enrollmentId && after.updatedAt == request.time
+          && after.activeStudentCount == before.activeStudentCount + step;
+      }
       function validEnrollment(data) {
         let student = get(/databases/$(database)/documents/users/$(data.studentUid)).data;
-        let key = get(/databases/$(database)/documents/studentKeys/$(data.nimSnapshot)).data;
-        return data.keys().hasOnly(['classId', 'assistantUid', 'studentUid', 'studentNameSnapshot',
-          'nimSnapshot', 'status', 'joinedAt', 'updatedAt', 'removedAt'])
-          && enrollmentId == data.classId + '~' + data.studentUid
-          && classOwner(data.classId, true) && data.assistantUid == request.auth.uid
+        let parent = get(classPath(data.classId)).data;
+        return data.keys().hasOnly(['classId', 'assistantUid', 'aslabUid', 'labId', 'studentUid',
+          'studentNameSnapshot', 'nimSnapshot', 'status', 'joinedAt', 'updatedAt', 'removedAt'])
+          && enrollmentId == data.classId + '~' + data.studentUid && parent.status == 'active'
+          && ownsAsAslab(parent.aslabUid) && data.aslabUid == parent.aslabUid
+          && data.assistantUid == parent.assistantUid && data.labId == parent.labId
           && student.role == 'praktikan' && student.accountStatus == 'active'
           && student.nim == data.nimSnapshot && student.displayName == data.studentNameSnapshot
-          && key.studentUid == data.studentUid
-          && data.status == 'active' && data.removedAt == null
+          && data.status == 'active' && data.removedAt == null && pairedEnrollmentCount(data, 1)
           && data.joinedAt == request.time && data.updatedAt == request.time;
       }
-      allow read: if ownsAsAssistant(resource.data.assistantUid)
-        || ownsAsStudent(resource.data.studentUid);
-      allow get: if resource == null && classOwner(classIdFromPair(enrollmentId), true);
+      allow read: if ownsAcademicRecord(resource.data);
+      allow get: if resource == null && (classOwner(classIdFromPair(enrollmentId), true)
+        || ownMissingPair(enrollmentId));
       allow create: if validEnrollment(request.resource.data);
-      allow update: if ownsAsAssistant(resource.data.assistantUid) && (
+      allow update: if classOwner(resource.data.classId, true) && (
         (resource.data.status == 'removed' && validEnrollment(request.resource.data))
-        || (resource.data.status == 'active' && classOwner(resource.data.classId, false)
+        || (resource.data.status == 'active'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'removedAt', 'updatedAt'])
-          && request.resource.data.status == 'removed'
-          && request.resource.data.removedAt == request.time
-          && request.resource.data.updatedAt == request.time)
+          && request.resource.data.status == 'removed' && request.resource.data.removedAt == request.time
+          && request.resource.data.updatedAt == request.time && pairedEnrollmentCount(resource.data, -1))
       );
     }
 
-    function sessionPath(classId, sessionId) {
-      return /databases/$(database)/documents/classes/$(classId)/sessions/$(sessionId);
+    function sessionPath(sessionId) {
+      return /databases/$(database)/documents/sessions/$(sessionId);
     }
 
     function validParticipation(id, data, allowedStatuses) {
       let student = get(/databases/$(database)/documents/users/$(data.studentUid)).data;
       let parent = get(/databases/$(database)/documents/classes/$(data.classId)).data;
-      let session = get(sessionPath(data.classId, data.sessionId)).data;
+      let session = get(sessionPath(data.sessionId)).data;
       return id == data.sessionId + '~' + data.studentUid && ownsAsStudent(data.studentUid)
         && parent.status == 'active' && activeMember(data.classId)
-        && session.status in allowedStatuses && session.assistantUid == parent.assistantUid
+        && session.classId == data.classId && session.status in allowedStatuses
+        && session.assistantUid == parent.assistantUid && data.aslabUid == parent.get('aslabUid', null)
         && data.assistantUid == parent.assistantUid
         && data.studentNameSnapshot == student.displayName && data.nimSnapshot == student.nim
         && data.sessionSnapshot == {'practicumName': parent.practicumName, 'className': parent.name,
@@ -402,7 +414,7 @@ service cloud.firestore {
     }
 
     function validCheckInLocation(data) {
-      let session = get(sessionPath(data.classId, data.sessionId)).data;
+      let session = get(sessionPath(data.sessionId)).data;
       let lab = get(/databases/$(database)/documents/labs/$(session.labId)).data;
       let sample = data.checkInLocation;
       let distance = latlng.value(sample.latitude, sample.longitude).distance(latlng.value(lab.latitude, lab.longitude));
@@ -412,10 +424,54 @@ service cloud.firestore {
         && sample.capturedAt is timestamp
         && sample.capturedAt >= request.time - duration.value(30, 's')
         && sample.capturedAt <= request.time + duration.value(5, 's')
-        && data.radiusMeters == lab.radiusMeters && validRadius(data.radiusMeters)
-        && distance <= lab.radiusMeters
+        && data.radiusMeters == practicumPolicy().radiusMeters && validRadius(data.radiusMeters)
+        && distance <= data.radiusMeters
         && data.distanceMeters is number && data.distanceMeters >= 0
         && math.abs(data.distanceMeters - distance) <= 1.0;
+    }
+
+    function validAttendanceTiming(id, data) {
+      let policy = practicumPolicy();
+      let session = get(sessionPath(data.sessionId)).data;
+      let deadline = session.startsAt + duration.value(policy.gracePeriodMinutes, 'm');
+      let fine = /databases/$(database)/documents/fines/$(id);
+      return data.gracePeriodMinutes == policy.gracePeriodMinutes && data.graceDeadlineAt == deadline
+        && data.fineAmount == policy.fineAmount
+        && ((request.time <= deadline && data.attendanceStatus == 'on_time'
+              && data.lateMinutes == 0 && data.fineId == null && !existsAfter(fine))
+          || (request.time > deadline && data.attendanceStatus == 'late'
+              && data.lateMinutes is int && data.lateMinutes >= 1
+              && ((policy.fineAmount == 0 && data.fineId == null && !existsAfter(fine))
+                || (policy.fineAmount > 0 && data.fineId == id && !exists(fine)
+                  && getAfter(fine).data.attendanceId == id && getAfter(fine).data.createdAt == request.time))));
+    }
+
+    match /fines/{fineId} {
+      function validInitialFine(data) {
+        let path = /databases/$(database)/documents/attendances/$(fineId);
+        let attendance = getAfter(path).data;
+        return data.keys().hasOnly(['attendanceId', 'studentUid', 'studentNameSnapshot', 'nimSnapshot',
+          'classId', 'labId', 'sessionId', 'aslabUid', 'assistantUid', 'sessionSnapshot', 'amount', 'currency',
+          'lateMinutes', 'gracePeriodMinutes', 'status', 'latestOrderId', 'createdAt', 'paidAt', 'updatedAt'])
+          && data.attendanceId == fineId && ownsAsStudent(data.studentUid)
+          && !exists(path) && attendance.checkedInAt == request.time && attendance.attendanceStatus == 'late'
+          && attendance.fineId == fineId && data.studentUid == attendance.studentUid
+          && data.studentNameSnapshot == attendance.studentNameSnapshot && data.nimSnapshot == attendance.nimSnapshot
+          && data.classId == attendance.classId && data.labId == attendance.labId && data.sessionId == attendance.sessionId
+          && data.aslabUid == attendance.aslabUid && data.assistantUid == attendance.assistantUid
+          && data.sessionSnapshot == attendance.sessionSnapshot && data.lateMinutes == attendance.lateMinutes
+          && data.gracePeriodMinutes == attendance.gracePeriodMinutes
+          && data.amount is int && data.amount > 0 && data.amount == attendance.fineAmount
+          && data.currency == 'IDR' && data.status == 'unpaid' && data.latestOrderId == null && data.paidAt == null
+          && data.createdAt == request.time && data.updatedAt == request.time;
+      }
+      allow read: if ownsAsStudent(resource.data.studentUid) || ownsAsAslab(resource.data.aslabUid);
+      allow get: if ownMissingPair(fineId);
+      allow create: if validInitialFine(request.resource.data);
+    }
+
+    match /payments/{orderId} {
+      allow read: if ownsAsStudent(resource.data.studentUid) || ownsAsAslab(resource.data.aslabUid);
     }
 
     match /attendances/{attendanceId} {
@@ -423,20 +479,21 @@ service cloud.firestore {
         let path = /databases/$(database)/documents/permits/$(attendanceId);
         return !existsAfter(path) || getAfter(path).data.status == 'rejected';
       }
-      allow read: if ownsAsAssistant(resource.data.assistantUid)
-        || ownsAsStudent(resource.data.studentUid);
+      allow read: if ownsAcademicRecord(resource.data);
       allow get: if ownMissingPair(attendanceId);
       allow create: if request.resource.data.keys().hasOnly(['classId', 'sessionId', 'assistantUid',
           'studentUid', 'studentNameSnapshot', 'nimSnapshot', 'sessionSnapshot', 'checkedInAt',
-          'labId', 'checkInLocation', 'distanceMeters', 'radiusMeters'])
+          'labId', 'checkInLocation', 'distanceMeters', 'radiusMeters', 'aslabUid',
+          'attendanceStatus', 'gracePeriodMinutes', 'graceDeadlineAt', 'fineAmount', 'lateMinutes', 'fineId'])
         && request.resource.data.checkedInAt == request.time
         && validParticipation(attendanceId, request.resource.data, ['open'])
-        && noConflictingPermit() && validCheckInLocation(request.resource.data);
+        && noConflictingPermit() && validCheckInLocation(request.resource.data)
+        && validAttendanceTiming(attendanceId, request.resource.data);
     }
 
     match /permits/{permitId} {
       function pairedPermitCount(data, step) {
-        let path = sessionPath(data.classId, data.sessionId);
+        let path = sessionPath(data.sessionId);
         let prior = get(path).data;
         let next = getAfter(path).data;
         return next.lastPermitChangeId == permitId && next.updatedAt == request.time
@@ -445,24 +502,23 @@ service cloud.firestore {
       function validPermit(data) {
         return data.keys().hasOnly(['classId', 'sessionId', 'assistantUid', 'studentUid',
             'studentNameSnapshot', 'nimSnapshot', 'sessionSnapshot', 'reason', 'status',
-            'submittedAt', 'decidedBy', 'decidedAt', 'decisionNote'])
+            'submittedAt', 'decidedBy', 'decidedAt', 'decisionNote', 'aslabUid', 'labId'])
           && validParticipation(permitId, data, ['scheduled', 'open'])
+          && data.labId == get(sessionPath(data.sessionId)).data.get('labId', null)
           && !existsAfter(/databases/$(database)/documents/attendances/$(permitId))
           && validText(data.reason, 1000) && data.reason.size() >= 10 && data.status == 'pending'
           && data.submittedAt == request.time && data.decidedBy == null
           && data.decidedAt == null && data.decisionNote == null && pairedPermitCount(data, 1);
       }
       function validDecision(before, after) {
-        return ownsAsAssistant(before.assistantUid) && before.status == 'pending'
-          && classOwner(before.classId, false)
+        return isAssignedAsprak(before.classId) && before.status == 'pending'
           && after.diff(before).affectedKeys().hasOnly(['status', 'decidedBy', 'decidedAt', 'decisionNote'])
           && after.status in ['approved', 'rejected'] && after.decidedBy == request.auth.uid
           && after.decidedAt == request.time
           && ((after.status == 'approved' && after.decisionNote == null) || validText(after.decisionNote, 500))
           && pairedPermitCount(before, -1);
       }
-      allow read: if ownsAsAssistant(resource.data.assistantUid)
-        || ownsAsStudent(resource.data.studentUid);
+      allow read: if ownsAcademicRecord(resource.data);
       allow get: if ownMissingPair(permitId);
       allow create: if validPermit(request.resource.data);
       allow update: if validDecision(resource.data, request.resource.data);
@@ -494,13 +550,14 @@ service cloud.firestore {
     match /reviews/{reviewId} {
       function validReview(data) {
         let attendance = get(currentStudentRecord('attendances', data.sessionId)).data;
-        let session = get(sessionPath(data.classId, data.sessionId)).data;
+        let session = get(sessionPath(data.sessionId)).data;
         return data.keys().hasOnly(['classId', 'sessionId', 'assistantUid', 'studentUid', 'text',
           'submittedAt', 'analysisStatus', 'sentiment', 'modelVersion', 'analyzedAt'])
           && reviewId == data.sessionId + '~' + request.auth.uid
           && data.studentUid == request.auth.uid && attendance.studentUid == data.studentUid
           && attendance.classId == data.classId && attendance.assistantUid == data.assistantUid
-          && session.status in ['open', 'closed'] && session.assistantUid == data.assistantUid
+          && session.classId == data.classId && session.status in ['open', 'closed']
+          && session.assistantUid == data.assistantUid
           && validText(data.text, 1000) && data.text.size() >= 10
           && data.submittedAt == request.time && data.analyzedAt == request.time
           && validText(data.modelVersion, 100)
@@ -530,8 +587,8 @@ service cloud.firestore {
           && data.classId == review.classId && data.assistantUid == review.assistantUid
           && data.updatedAt == request.time && summaryCounts(prior, data, review.sentiment);
       }
-      allow read: if ownsAsAssistant(resource.data.assistantUid);
-      allow get: if resource == null && hasRole('asisten');
+      allow read: if isAssignedAsprak(resource.data.classId) || classOwner(resource.data.classId, false);
+      allow get: if resource == null && classOperator(get(classPath(get(sessionPath(sessionId)).data.classId)).data);
       allow create: if hasRole('praktikan') && validSummary(firstSummary(), request.resource.data);
       allow update: if hasRole('praktikan')
         && request.resource.data.classId == resource.data.classId
@@ -539,55 +596,58 @@ service cloud.firestore {
         && validSummary(resource.data, request.resource.data);
     }
 
+
     match /labs/{labId} {
       function validLab(data) {
-        return data.keys().hasOnly(['name', 'description', 'latitude', 'longitude', 'radiusMeters',
+        return data.keys().hasOnly(['name', 'description', 'latitude', 'longitude', 'aslabUid',
           'status', 'assistantUid', 'createdAt', 'updatedBy', 'updatedAt', 'archivedAt'])
           && validText(data.name, 100) && data.description is string && data.description.size() <= 500
-          && validCoordinates(data) && validRadius(data.radiusMeters)
-          && data.updatedBy == request.auth.uid && data.updatedAt == request.time;
+          && validCoordinates(data) && data.updatedBy == request.auth.uid && data.updatedAt == request.time;
       }
       allow read: if activeUser();
-      allow create: if hasRole('asisten') && ownCreateId(labId)
+      allow create: if ownsAsAslab(request.resource.data.aslabUid) && ownCreateId(labId)
         && validLab(request.resource.data) && request.resource.data.assistantUid == request.auth.uid
         && request.resource.data.status == 'active' && request.resource.data.archivedAt == null
         && request.resource.data.createdAt == request.time;
-      allow update: if ownsAsAssistant(resource.data.assistantUid) && resource.data.status == 'active'
+      allow update: if ownsAsAslab(resource.data.aslabUid) && resource.data.status == 'active'
         && validLab(request.resource.data) && (
           (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'name', 'description', 'latitude', 'longitude', 'radiusMeters', 'updatedBy', 'updatedAt'])
+            'name', 'description', 'latitude', 'longitude', 'updatedBy', 'updatedAt'])
             && request.resource.data.status == 'active')
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status', 'archivedAt', 'updatedBy', 'updatedAt'])
             && request.resource.data.status == 'archived' && request.resource.data.archivedAt == request.time)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aslabUid', 'updatedBy', 'updatedAt'])
+            && activeStaff(request.resource.data.aslabUid, 'aslab'))
         );
     }
 
     function validLabSchedule(data, sessionId) {
-      let session = getAfter(sessionPath(data.classId, sessionId)).data;
-      let parent = get(/databases/$(database)/documents/classes/$(data.classId)).data;
-      return data.keys().hasOnly(['labId', 'classId', 'sessionId', 'assistantUid', 'practicumName',
-          'className', 'moduleTitle', 'startsAt', 'endsAt', 'timeZone', 'status', 'updatedAt'])
-        && data.sessionId == sessionId && data.assistantUid == request.auth.uid
-        && parent.assistantUid == request.auth.uid && session.assistantUid == request.auth.uid
+      let session = getAfter(sessionPath(sessionId)).data;
+      let parent = get(classPath(data.classId)).data;
+      return data.keys().hasOnly(['labId', 'classId', 'sessionId', 'assistantUid', 'aslabUid', 'practicumName',
+          'className', 'moduleTitle', 'room', 'startsAt', 'endsAt', 'timeZone', 'status', 'updatedAt'])
+        && data.sessionId == sessionId && data.classId == session.classId
+        && data.assistantUid == session.assistantUid && data.aslabUid == session.aslabUid
         && data.labId == session.labId && data.practicumName == parent.practicumName
         && data.className == parent.name && data.timeZone == parent.timeZone
-        && data.moduleTitle == session.moduleTitle && data.startsAt == session.startsAt
-        && data.endsAt == session.endsAt && data.status == session.status
+        && data.moduleTitle == session.moduleTitle && data.room == session.room
+        && data.startsAt == session.startsAt && data.endsAt == session.endsAt && data.status == session.status
         && data.updatedAt == request.time && session.updatedAt == request.time;
     }
 
     match /labSchedules/{sessionId} {
       allow read: if activeUser();
-      allow create: if hasRole('asisten') && validLabSchedule(request.resource.data, sessionId);
-      allow update: if ownsAsAssistant(resource.data.assistantUid)
+      allow create: if classOperator(get(classPath(request.resource.data.classId)).data)
+        && validLabSchedule(request.resource.data, sessionId);
+      allow update: if classOperator(get(classPath(resource.data.classId)).data)
         && request.resource.data.classId == resource.data.classId
         && request.resource.data.assistantUid == resource.data.assistantUid
         && validLabSchedule(request.resource.data, sessionId);
     }
 
     match /pushTokens/{uid} {
-      allow read: if request.auth != null && (request.auth.uid == uid || hasRole('asisten'));
+      allow read: if request.auth != null && (request.auth.uid == uid || hasRole('asisten') || hasRole('aslab'));
       allow create, update: if request.auth != null && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['token', 'platform', 'enabled', 'updatedAt'])
         && request.resource.data.token is string

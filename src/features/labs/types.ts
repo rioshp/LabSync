@@ -6,9 +6,8 @@ export type Lab = Coordinates & {
   id: string;
   name: string;
   description: string;
-  radiusMeters: number;
   status: 'active' | 'archived';
-  assistantUid: string;
+  aslabUid: string;
 };
 
 export type LabSchedule = {

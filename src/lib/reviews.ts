@@ -53,10 +53,9 @@ export async function getReviewAccess(fields: Record<string, unknown>) {
         access[id] = { state: 'submitted', classId };
         return;
       }
-      const session = (
-        await getDocFromServer(doc(db, 'classes', classId, 'sessions', sessionId))
-      ).data();
-      const reviewable = session?.status === 'open' || session?.status === 'closed';
+      const session = (await getDocFromServer(doc(db, 'sessions', sessionId))).data();
+      const reviewable =
+        !!session && session.classId === classId && ['open', 'closed'].includes(session.status);
       access[id] = { state: reviewable ? 'ready' : 'waiting', classId };
     }),
   );
@@ -78,8 +77,9 @@ export async function submitReview(fields: Record<string, unknown>) {
     if (existing) return { id, analysisStatus: existing.analysisStatus };
 
     const attended = (await tx.get(doc(db, 'attendances', id))).data();
-    const session = (await tx.get(doc(db, 'classes', classId, 'sessions', sessionId))).data();
-    const reviewable = session?.status === 'open' || session?.status === 'closed';
+    const session = (await tx.get(doc(db, 'sessions', sessionId))).data();
+    const reviewable =
+      !!session && session.classId === classId && ['open', 'closed'].includes(session.status);
     if (!attended || attended.classId !== classId || !reviewable) {
       throw new Error('Ulasan tersedia setelah kamu presensi pada sesi yang sudah dibuka.');
     }

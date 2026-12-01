@@ -166,8 +166,8 @@ export function parseUserProfile(data: Record<string, unknown> | undefined): Use
     displayName,
     accountStatus,
   };
-  if (data.role === 'asisten' && data.nim === null)
-    return { ...profile, role: 'asisten', nim: null };
+  if ((data.role === 'asisten' || data.role === 'aslab') && data.nim === null)
+    return { ...profile, role: data.role, nim: null };
   if (data.role === 'praktikan' && typeof data.nim === 'string' && data.nim.trim()) {
     return { ...profile, role: 'praktikan', nim: data.nim };
   }

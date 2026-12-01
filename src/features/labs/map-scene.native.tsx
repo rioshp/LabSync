@@ -22,6 +22,7 @@ import type { MapSceneProps } from './map-scene.types';
 export default function MapScene({
   labs = [],
   selectedLabId,
+  radiusMeters,
   onSelectLab,
   userLocation,
   draft,
@@ -61,7 +62,7 @@ export default function MapScene({
     const target = explicitFocus
       ? focusPoint
       : firstPosition
-        ? focusPoint ?? draft ?? userLocation ?? labs[0]
+        ? (focusPoint ?? draft ?? userLocation ?? labs[0])
         : null;
     if (!target) return;
     const radius = draft?.radiusMeters ?? 50;
@@ -74,18 +75,25 @@ export default function MapScene({
     camera.current?.easeTo({
       center: toMapCoordinate(target),
       zoom: centerPicker
-        ? zoomForRadius(target.latitude, Math.max(50, radius), Math.min(viewport.width, viewport.height))
+        ? zoomForRadius(
+            target.latitude,
+            Math.max(50, radius),
+            Math.min(viewport.width, viewport.height),
+          )
         : 18,
       duration: 350,
     });
   }, [ready, viewport, focusPoint, draft, userLocation, labs, centerPicker]);
 
-  const area = draft ?? labs.find((lab) => lab.id === selectedLabId);
-  const radiusFeature = !centerPicker && area ? createRadiusFeature(area, area.radiusMeters) : null;
+  const selectedLab = labs.find((lab) => lab.id === selectedLabId);
+  const radiusFeature =
+    !centerPicker && selectedLab && radiusMeters != null
+      ? createRadiusFeature(selectedLab, radiusMeters)
+      : null;
   // A screen overlay stays attached to the center pin during native pan/inertia.
   // Its size still represents geographic meters and follows pinch zoom/latitude.
   const pickerDiameter = draft
-    ? 2 * draft.radiusMeters / metersPerMapPoint(mapScale.latitude, mapScale.zoom)
+    ? (2 * draft.radiusMeters) / metersPerMapPoint(mapScale.latitude, mapScale.zoom)
     : 0;
   const showError = failed || slowAttempt === attempt;
 
@@ -103,8 +111,9 @@ export default function MapScene({
       style={[styles.frame, centerPicker && styles.pickerFrame]}
       onLayout={(event) => {
         const { width, height } = event.nativeEvent.layout;
-        setViewport((previous) => previous.width === width && previous.height === height
-          ? previous : { width, height });
+        setViewport((previous) =>
+          previous.width === width && previous.height === height ? previous : { width, height },
+        );
       }}
       onTouchStart={() => onTouchChange?.(true)}
       onTouchEnd={(event) => onTouchChange?.(event.nativeEvent.touches.length > 0)}
@@ -242,18 +251,23 @@ export default function MapScene({
       {centerPicker && draft ? (
         <View
           pointerEvents="none"
-          style={[styles.pickerRadius, {
-            width: pickerDiameter,
-            height: pickerDiameter,
-            borderRadius: pickerDiameter / 2,
-            marginLeft: -pickerDiameter / 2,
-            marginTop: -pickerDiameter / 2,
-          }]}
+          style={[
+            styles.pickerRadius,
+            {
+              width: pickerDiameter,
+              height: pickerDiameter,
+              borderRadius: pickerDiameter / 2,
+              marginLeft: -pickerDiameter / 2,
+              marginTop: -pickerDiameter / 2,
+            },
+          ]}
         />
       ) : null}
       {centerPicker ? (
         <View pointerEvents="none" style={styles.centerOverlay}>
-          <View style={styles.centerPin}><View style={styles.pinHole} /></View>
+          <View style={styles.centerPin}>
+            <View style={styles.pinHole} />
+          </View>
           <View style={styles.pinTip} />
           <View style={styles.pinShadow} />
         </View>

@@ -48,7 +48,7 @@ function rootScreens(session) {
   );
 }
 
-function tabs(role) {
+function tabs(role, allRouteNames) {
   const Tabs = { Screen: 'tab', Protected: 'protected' };
   const Layout = loadTypeScript('src/app/(tabs)/_layout.tsx', {
     'expo-router': { Tabs, usePathname: () => '/jadwal' },
@@ -72,6 +72,18 @@ function tabs(role) {
   const tabsNode = Array.isArray(tree.props.children)
     ? tree.props.children.find((child) => child?.type === Tabs)
     : tree;
+  if (allRouteNames) {
+    const routes = allRouteNames.map((name) => ({ name, key: name }));
+    const props = {
+      state: { routes, index: allRouteNames.indexOf('aslab/dashboard') },
+      descriptors: Object.fromEntries(allRouteNames.map((name) => [name, { options: {} }])),
+      insets: { bottom: 0 },
+    };
+    const tabBar = tabsNode.props.tabBar(props);
+    return elements(tabBar.type(tabBar.props))
+      .filter((element) => element.props?.accessibilityRole === 'tab')
+      .map((element) => element.props.accessibilityLabel);
+  }
   return collectScreens(tabsNode.props.children, Tabs.Screen);
 }
 
@@ -85,8 +97,12 @@ test('the root stack protects tabs and details by account phase and role', () =>
     'index',
     '(tabs)',
     'asisten/kelas',
-    'asisten/lab',
     'asisten/sesi',
+  ]);
+  assert.deepEqual(rootScreens({ user, phase: 'active', role: 'aslab' }), [
+    'index',
+    '(tabs)',
+    'aslab/policy',
   ]);
   assert.deepEqual(rootScreens({ user, phase: 'active', role: 'praktikan' }), [
     'index',
@@ -101,13 +117,34 @@ test('the root stack protects tabs and details by account phase and role', () =>
 
 test('tabs expose the correct screens for each role', () => {
   assert.deepEqual(
+    tabs('aslab').map((screen) => screen.props.name),
+    ['aslab/dashboard', 'aslab/lab', 'peta', 'profil'],
+  );
+  assert.deepEqual(
     tabs('asisten').map((screen) => screen.props.name),
     ['jadwal', 'peta', 'asisten/praktikum', 'asisten/izin', 'profil'],
   );
   assert.deepEqual(
     tabs('praktikan').map((screen) => screen.props.name),
-    ['jadwal', 'peta', 'praktikan/kelas', 'profil'],
+    ['jadwal', 'peta', 'praktikan/kelas', 'praktikan/tagihan', 'profil'],
   );
+});
+
+test('the custom tab bar hides routes that SDK 58 keeps registered', () => {
+  const routes = [
+    'aslab/dashboard',
+    'aslab/lab',
+    'jadwal',
+    'peta',
+    'asisten/praktikum',
+    'asisten/izin',
+    'praktikan/kelas',
+    'praktikan/tagihan',
+    'profil',
+  ];
+  assert.deepEqual(tabs('aslab', routes), ['Dashboard', 'Lab & Kelas', 'Peta', 'Profil']);
+  assert.deepEqual(tabs('asisten', routes), ['Jadwal', 'Peta', 'Praktikum', 'Izin', 'Profil']);
+  assert.deepEqual(tabs('praktikan', routes), ['Jadwal', 'Peta', 'Kelas', 'Tagihan', 'Profil']);
 });
 
 test('Expo Router resolves actual screen files without obsolete demo routes', () => {
@@ -138,7 +175,15 @@ test('Expo Router resolves actual screen files without obsolete demo routes', ()
     assert.equal(route.name, 'praktikan/' + detail);
     assert.deepEqual(route.params, { classId: 'kelas1', sessionId: 'sesi1' });
   }
-  for (const tab of ['asisten/izin', 'praktikan/kelas', 'jadwal', 'profil']) {
+  for (const tab of [
+    'asisten/izin',
+    'praktikan/kelas',
+    'praktikan/tagihan',
+    'aslab/dashboard',
+    'aslab/lab',
+    'jadwal',
+    'profil',
+  ]) {
     assert.deepEqual(
       routeChain('/' + tab).map(({ name }) => name),
       ['(tabs)', tab],
@@ -337,7 +382,8 @@ test('session detail opens the selected tab and loads data only for that tab', (
           assert.deepEqual([classId, sessionId], ['basis-data', 'query']);
           return data(session);
         },
-        useSessionAttendance: (_uid, id) => {
+        useSessionAttendance: (_uid, classId, id) => {
+          assert.equal(classId, 'basis-data');
           attendanceSession = id;
           return data([]);
         },
@@ -393,7 +439,8 @@ test('an enrolled student opens the dedicated check-in page before attendance or
   const time = { toDate: () => new Date(0) };
   const data = {
     'classes/kelas-a': { name: 'Basis Data', timeZone: 'Asia/Jakarta' },
-    'classes/kelas-a/sessions/sesi-a': {
+    'sessions/sesi-a': {
+      classId: 'kelas-a',
       moduleTitle: 'Kueri SQL',
       room: 'Lab',
       startsAt: time,
@@ -458,7 +505,7 @@ test('an enrolled student opens the dedicated check-in page before attendance or
     reads.map(({ kind, path }) => [kind, path]),
     [
       ['doc', 'classes/kelas-a'],
-      ['doc', 'classes/kelas-a/sessions/sesi-a'],
+      ['doc', 'sessions/sesi-a'],
       ['doc', 'attendances/sesi-a~praktikan-a'],
       ['doc', 'permits/sesi-a~praktikan-a'],
     ],

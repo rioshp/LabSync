@@ -32,6 +32,8 @@ const clients = [];
 const runId = randomUUID().slice(0, 8);
 const password = 'Test-labsync-2026!';
 let admin;
+let aslab;
+let courseId;
 let assistant;
 let otherAssistant;
 let student;
@@ -75,6 +77,8 @@ async function client(label) {
   dependencies['./auth'] = loadTypeScript('src/lib/auth.ts', dependencies);
   dependencies['./firestore-input'] = loadTypeScript('src/lib/firestore-input.ts', dependencies);
   dependencies['./location'] = loadTypeScript('src/lib/location.ts');
+  dependencies['./class-access'] = loadTypeScript('src/lib/class-access.ts');
+  dependencies['./practicum-policy'] = loadTypeScript('src/lib/practicum-policy.ts', dependencies);
   for (const module of ['labs', 'classes', 'sessions', 'roster', 'participation', 'reviews']) {
     dependencies['./' + module] = loadTypeScript('src/lib/' + module + '.ts', dependencies);
   }
@@ -143,25 +147,31 @@ before(
       throw new Error('Run only against demo-labsync Emulator Suite.');
     }
     admin = initializeAdmin({ projectId });
-    [assistant, otherAssistant, student, outsider] = await Promise.all([
+    [aslab, assistant, otherAssistant, student, outsider] = await Promise.all([
+      client('aslab'),
       client('assistant'),
       client('other-assistant'),
       client('student'),
       client('outsider'),
     ]);
-    for (const account of [assistant, otherAssistant]) {
+    for (const account of [aslab, assistant, otherAssistant]) {
       const timestamp = FieldValue.serverTimestamp();
       await getAdminFirestore(admin)
         .doc('users/' + account.uid)
         .set({
           displayName: 'Asisten Uji',
-          role: 'asisten',
+          role: account === aslab ? 'aslab' : 'asisten',
+          email: (await getAdminAuth(admin).getUser(account.uid)).email,
           accountStatus: 'active',
           nim: null,
           createdAt: timestamp,
           updatedAt: timestamp,
         });
     }
+    const db = getAdminFirestore(admin);
+    courseId = `${aslab.uid}~ppk-${runId}`;
+    await db.doc('courses/' + courseId).set({ name: 'PPK', aslabUid: aslab.uid, status: 'active' });
+    await setPolicy(50);
     await student.completeProfile('Praktikan A', '260001');
     await outsider.completeProfile('Praktikan B', '260002');
   },
@@ -171,6 +181,17 @@ before(
 after(async () => {
   await Promise.all(clients.map(deleteApp));
   if (admin) await deleteAdmin(admin);
+});
+
+test('policy is writable only by Aslab and payments are read-only to clients', async () => {
+  const policy = doc(student.db, 'settings', 'practicumPolicy');
+  assert.equal((await getDocFromServer(policy)).data().radiusMeters, 50);
+  await assert.rejects(setDoc(policy, { radiusMeters: 30 }, { merge: true }), denied);
+  await assert.rejects(setPolicy(5), denied);
+  await assert.rejects(
+    setDoc(doc(student.db, 'payments', runId), { studentUid: student.uid }),
+    denied,
+  );
 });
 
 test('Firestore enforces UID, role and authenticated onboarding', async () => {
@@ -200,35 +221,59 @@ test('profile edits move the NIM claim atomically and preserve the last valid pr
   await student.updateAccountProfile('Praktikan A', '260001');
 });
 
-test('assistant CRUD and enrollment enable only the correct class listener', async () => {
-  const requestId = randomUUID();
-  const input = { name: 'TI-2A', timeZone: 'Asia/Jakarta', requestId };
-  ({ id: classId } = await assistant.mutate('createClass', input));
-  assert.equal((await assistant.mutate('createClass', input)).id, classId);
-  assert.equal(
-    (await getDocFromServer(doc(assistant.db, 'classes', classId))).data().practicumId,
-    null,
-  );
-  const candidate = await assistant.mutate('lookupStudent', { classId, nim: '260001' });
-  assert.equal(candidate.studentUid, student.uid);
-  assert.deepEqual(
-    await assistant.mutate('lookupStudentsByName', { classId, name: 'Praktikan A' }),
-    [candidate],
-  );
-  await assert.rejects(
-    otherAssistant.mutate('lookupStudentsByName', { classId, name: 'Praktikan A' }),
-    denied,
-  );
-  await assert.rejects(
-    getDocsFromServer(query(collection(assistant.db, 'users'), limit(10))),
-    denied,
-  );
-  await assistant.mutate('addStudent', {
-    classId,
-    nim: candidate.nim,
-    studentUid: candidate.studentUid,
-    displayName: candidate.displayName,
+async function setPolicy(radiusMeters) {
+  return setDoc(doc(aslab.db, 'settings', 'practicumPolicy'), {
+    radiusMeters,
+    gracePeriodMinutes: 15,
+    fineAmount: 10_000,
+    updatedAt: firestore.serverTimestamp(),
+    updatedBy: aslab.uid,
   });
+}
+
+async function assign(classId, uids) {
+  return setDoc(
+    doc(aslab.db, 'classes', classId),
+    { asprakUids: uids, updatedAt: firestore.serverTimestamp() },
+    { merge: true },
+  );
+}
+
+function classroomSessions(account, classId) {
+  return query(
+    collection(account.db, 'sessions'),
+    where('classId', '==', classId),
+    orderBy('startsAt'),
+  );
+}
+
+test('Aslab CRUD and enrollment enable only the correct root session listener', async () => {
+  ({ id: labId } = await aslab.mutate('createLab', {
+    requestId: randomUUID(),
+    name: 'Lab Uji',
+    description: 'Gedung A',
+    latitude: -7,
+    longitude: 110,
+  }));
+  const input = {
+    name: 'TI-2A',
+    timeZone: 'Asia/Jakarta',
+    requestId: randomUUID(),
+    courseId,
+    labId,
+  };
+  ({ id: classId } = await aslab.mutate('createClass', input));
+  assert.equal((await aslab.mutate('createClass', input)).id, classId);
+  assert.equal(
+    (await getDocFromServer(doc(aslab.db, 'classes', classId))).data().practicumId,
+    undefined,
+  );
+  await assign(classId, [assistant.uid]);
+  const candidate = await aslab.mutate('lookupStudent', { nim: '260001' });
+  assert.equal(candidate.studentUid, student.uid);
+  await assert.rejects(assistant.mutate('lookupStudent', { nim: '260001' }), denied);
+  await assert.rejects(getDocsFromServer(query(collection(aslab.db, 'users'), limit(10))), denied);
+  await aslab.mutate('addStudent', { classId, studentUid: candidate.studentUid });
   const base = {
     classId,
     moduleTitle: 'Praktikum 1',
@@ -236,14 +281,6 @@ test('assistant CRUD and enrollment enable only the correct class listener', asy
     startsAt: Date.now(),
     endsAt: Date.now() + 3_600_000,
   };
-  ({ id: labId } = await assistant.mutate('createLab', {
-    requestId: randomUUID(),
-    name: 'Lab Uji',
-    description: 'Gedung A',
-    latitude: -7,
-    longitude: 110,
-    radiusMeters: 50,
-  }));
   ({ id: sessionId } = await assistant.mutate('createSession', {
     ...base,
     labId,
@@ -255,35 +292,30 @@ test('assistant CRUD and enrollment enable only the correct class listener', asy
     moduleTitle: 'Praktikum 2',
     requestId: randomUUID(),
   }));
-  const sessions = collection(student.db, 'classes', classId, 'sessions');
+  const sessions = classroomSessions(student, classId);
   assert.equal((await getDocsFromServer(sessions)).size, 2);
   assert.ok((await getDocFromServer(doc(student.db, 'classes', classId))).exists());
-  assert.ok(
-    (await getDocFromServer(doc(student.db, 'classes', classId, 'sessions', sessionId))).exists(),
-  );
+  assert.ok((await getDocFromServer(doc(student.db, 'sessions', sessionId))).exists());
   const recordId = sessionId + '~' + student.uid;
   for (const collectionName of ['attendances', 'permits', 'reviews']) {
     const own = await getDocFromServer(doc(student.db, collectionName, recordId));
     assert.equal(own.exists(), false);
     await assert.rejects(getDocFromServer(doc(outsider.db, collectionName, recordId)), denied);
   }
-  await assert.rejects(
-    getDocsFromServer(collection(outsider.db, 'classes', classId, 'sessions')),
-    denied,
-  );
+  await assert.rejects(getDocsFromServer(classroomSessions(outsider, classId)), denied);
   await assert.rejects(otherAssistant.mutate('openSession', { classId, sessionId }), denied);
-  await assert.rejects(assistant.mutate('archiveClass', { classId }), conflict);
+  await assert.rejects(aslab.mutate('archiveClass', { classId }), conflict);
 });
 
 test('two clients see open, check-in and close; concurrent check-in creates a single record', async () => {
   const ids = { classId, sessionId };
-  const studentSession = doc(student.db, 'classes', classId, 'sessions', sessionId);
+  const studentSession = doc(student.db, 'sessions', sessionId);
   const open = observe(studentSession, (snapshot) => snapshot.data()?.status === 'open');
   await assistant.mutate('openSession', ids);
   await open;
   const recap = query(
     collection(assistant.db, 'attendances'),
-    where('assistantUid', '==', assistant.uid),
+    where('classId', '==', classId),
     where('sessionId', '==', sessionId),
     orderBy('checkedInAt', 'desc'),
   );
@@ -302,11 +334,8 @@ test('two clients see open, check-in and close; concurrent check-in creates a si
   const closed = observe(studentSession, (snapshot) => snapshot.data()?.status === 'closed');
   await assistant.mutate('closeSession', ids);
   await closed;
-  await assistant.mutate('removeStudent', { classId, studentUid: student.uid });
-  await assert.rejects(
-    getDocsFromServer(collection(student.db, 'classes', classId, 'sessions')),
-    denied,
-  );
+  await aslab.mutate('removeStudent', { classId, studentUid: student.uid });
+  await assert.rejects(getDocsFromServer(classroomSessions(student, classId)), denied);
   assert.equal((await getDocFromServer(studentSession)).data().status, 'closed');
   const history = query(
     collection(student.db, 'attendances'),
@@ -329,7 +358,7 @@ test('two clients see open, check-in and close; concurrent check-in creates a si
   const summary = (await getDocFromServer(doc(assistant.db, 'reviewSummaries', sessionId))).data();
   assert.equal(summary.totalSubmitted, 1);
   assert.equal(summary.positiveCount, 1);
-  await assistant.mutate('addStudent', {
+  await aslab.mutate('addStudent', {
     classId,
     nim: '260001',
     studentUid: student.uid,
@@ -359,7 +388,7 @@ test('permits require a human decision, block cancellation while pending, and up
 });
 
 test('racing attendance and permit submission cannot record conflicting outcomes', async () => {
-  await assistant.mutate('addStudent', {
+  await aslab.mutate('addStudent', {
     classId,
     nim: '260002',
     studentUid: outsider.uid,
@@ -386,11 +415,8 @@ test('racing attendance and permit submission cannot record conflicting outcomes
     await outsider.mutate('checkIn', ids);
   }
   await assistant.mutate('closeSession', ids);
-  await assistant.mutate('archiveClass', { classId });
-  await assert.rejects(
-    getDocsFromServer(collection(student.db, 'classes', classId, 'sessions')),
-    denied,
-  );
+  await aslab.mutate('archiveClass', { classId });
+  await assert.rejects(getDocsFromServer(classroomSessions(student, classId)), denied);
   const retained = await getDocFromServer(
     doc(student.db, 'attendances', sessionId + '~' + student.uid),
   );
@@ -398,7 +424,7 @@ test('racing attendance and permit submission cannot record conflicting outcomes
 });
 
 async function locationFixture() {
-  const { id: testLabId } = await assistant.mutate('createLab', {
+  const { id: testLabId } = await aslab.mutate('createLab', {
     requestId: randomUUID(),
     name: 'Lab Lokasi',
     description: '',
@@ -406,12 +432,15 @@ async function locationFixture() {
     longitude: 110,
     radiusMeters: 50,
   });
-  const { id: testClassId } = await assistant.mutate('createClass', {
+  const { id: testClassId } = await aslab.mutate('createClass', {
     requestId: randomUUID(),
     name: 'Kelas Lokasi',
     timeZone: 'Asia/Jakarta',
+    courseId,
+    labId: testLabId,
   });
-  await assistant.mutate('addStudent', {
+  await assign(testClassId, [assistant.uid, otherAssistant.uid]);
+  await aslab.mutate('addStudent', {
     classId: testClassId,
     studentUid: student.uid,
     nim: '260001',
@@ -439,12 +468,12 @@ test('lab CRUD is role-scoped and projections publish every session transition a
   );
   await assert.rejects(
     otherAssistant.mutate('updateLab', { ...originalLab, labId: ids.labId, name: 'Khác' }),
-    /asisten lain/,
+    /Aslab aktif/,
   );
-  await assistant.mutate('updateLab', { ...originalLab, labId: ids.labId, description: 'Tầng 2' });
+  await aslab.mutate('updateLab', { ...originalLab, labId: ids.labId, description: 'Tầng 2' });
   assert.equal((await getDocFromServer(lab)).data().description, 'Tầng 2');
   const projection = doc(outsider.db, 'labSchedules', ids.sessionId);
-  const source = doc(assistant.db, 'classes', ids.classId, 'sessions', ids.sessionId);
+  const source = doc(assistant.db, 'sessions', ids.sessionId);
   const initial = (await getDocFromServer(source)).data();
   assert.equal((await getDocFromServer(projection)).data().status, 'scheduled');
   await assert.rejects(getDocFromServer(doc(outsider.db, source.path)), denied);
@@ -476,7 +505,8 @@ test('lab CRUD is role-scoped and projections publish every session transition a
   });
   assert.equal((await getDocFromServer(projection)).data().moduleTitle, 'Lokasi Diperbarui');
   assert.equal((await getDocFromServer(source)).data().radiusMeters, undefined);
-  await assistant.mutate('openSession', ids);
+  await otherAssistant.mutate('openSession', ids);
+  assert.equal((await getDocFromServer(source)).data().openedBy, otherAssistant.uid);
   assert.equal((await getDocFromServer(projection)).data().status, 'open');
   await assistant.mutate('openSession', ids);
   await assistant.mutate('closeSession', ids);
@@ -486,7 +516,7 @@ test('lab CRUD is role-scoped and projections publish every session transition a
       .unfinishedSessionCount,
     0,
   );
-  await assistant.mutate('archiveLab', { labId: ids.labId });
+  await aslab.mutate('archiveLab', { labId: ids.labId });
   assert.equal((await getDocFromServer(lab)).data().status, 'archived');
   const cancellation = await locationFixture();
   await assistant.mutate('cancelSession', cancellation);
@@ -528,12 +558,13 @@ test('check-in rejects outside, stale and inaccurate samples and rules recompute
   const raw = {
     classId: ids.classId,
     sessionId: ids.sessionId,
-    assistantUid: assistant.uid,
+    assistantUid: aslab.uid,
+    aslabUid: aslab.uid,
     studentUid: student.uid,
     studentNameSnapshot: 'Praktikan A',
     nimSnapshot: '260001',
     sessionSnapshot: {
-      practicumName: 'Kelas Lokasi',
+      practicumName: 'PPK',
       className: 'Kelas Lokasi',
       moduleTitle: source.moduleTitle,
       startsAt: source.startsAt,
@@ -571,7 +602,7 @@ test('check-in rejects outside, stale and inaccurate samples and rules recompute
 
 test('lab selection and location are mandatory without breaking permits', async () => {
   const ids = await locationFixture();
-  await assistant.mutate('archiveLab', { labId: ids.labId });
+  await aslab.mutate('archiveLab', { labId: ids.labId });
   await assert.rejects(assistant.mutate('openSession', ids), /tidak aktif/);
   const active = await locationFixture();
   await assistant.mutate('openSession', active);
@@ -594,43 +625,56 @@ test('lab selection and location are mandatory without breaking permits', async 
   );
 });
 
-test('attendance uses the current lab radius and ignores legacy session or client overrides', async () => {
+test('attendance uses the global policy and ignores legacy session or client overrides', async () => {
   const ids = await locationFixture();
-  const sessionPath = `classes/${ids.classId}/sessions/${ids.sessionId}`;
+  const sessionPath = `sessions/${ids.sessionId}`;
   // Existing sessions may retain an obsolete custom radius; it must have no authority.
   await getAdminFirestore(admin).doc(sessionPath).update({ radiusMeters: 100 });
   await assistant.mutate('openSession', ids);
-  const labRef = doc(assistant.db, 'labs', ids.labId);
-  const original = (await getDocFromServer(labRef)).data();
-  await assistant.mutate('updateLab', { ...original, labId: ids.labId, radiusMeters: 10 });
-  await assert.rejects(student.mutate('checkIn', {
-    ...ids,
-    radiusMeters: 100,
-    location: { latitude: -7.0002, longitude: 110, accuracy: 5, capturedAt: Date.now() },
-  }), /luar area/);
+  await setPolicy(10);
+  await assert.rejects(
+    student.mutate('checkIn', {
+      ...ids,
+      radiusMeters: 100,
+      location: { latitude: -7.0002, longitude: 110, accuracy: 5, capturedAt: Date.now() },
+    }),
+    /luar area/,
+  );
   const source = (await getDocFromServer(doc(student.db, sessionPath))).data();
   const attendanceRef = doc(student.db, 'attendances', ids.sessionId + '~' + student.uid);
   // Direct writes must also reject the old radius, even at the center of the lab.
-  await assert.rejects(setDoc(attendanceRef, {
-    classId: ids.classId,
-    sessionId: ids.sessionId,
-    assistantUid: assistant.uid,
-    studentUid: student.uid,
-    studentNameSnapshot: 'Praktikan A',
-    nimSnapshot: '260001',
-    sessionSnapshot: {
-      practicumName: 'Kelas Lokasi', className: 'Kelas Lokasi',
-      moduleTitle: source.moduleTitle, startsAt: source.startsAt, timeZone: 'Asia/Jakarta',
-    },
-    labId: ids.labId, radiusMeters: 100, distanceMeters: 0,
-    checkedInAt: firestore.serverTimestamp(),
-    checkInLocation: {
-      latitude: -7, longitude: 110, accuracy: 5, capturedAt: firestore.Timestamp.now(),
-    },
-  }), denied);
+  await assert.rejects(
+    setDoc(attendanceRef, {
+      classId: ids.classId,
+      sessionId: ids.sessionId,
+      assistantUid: aslab.uid,
+      aslabUid: aslab.uid,
+      studentUid: student.uid,
+      studentNameSnapshot: 'Praktikan A',
+      nimSnapshot: '260001',
+      sessionSnapshot: {
+        practicumName: 'PPK',
+        className: 'Kelas Lokasi',
+        moduleTitle: source.moduleTitle,
+        startsAt: source.startsAt,
+        timeZone: 'Asia/Jakarta',
+      },
+      labId: ids.labId,
+      radiusMeters: 100,
+      distanceMeters: 0,
+      checkedInAt: firestore.serverTimestamp(),
+      checkInLocation: {
+        latitude: -7,
+        longitude: 110,
+        accuracy: 5,
+        capturedAt: firestore.Timestamp.now(),
+      },
+    }),
+    denied,
+  );
   await student.mutate('checkIn', { ...ids, radiusMeters: 100 });
   assert.equal((await getDocFromServer(attendanceRef)).data().radiusMeters, 10);
   // A later lab change must not rewrite the radius recorded on an earlier attendance.
-  await assistant.mutate('updateLab', { ...original, labId: ids.labId, radiusMeters: 30 });
+  await setPolicy(30);
   assert.equal((await getDocFromServer(attendanceRef)).data().radiusMeters, 10);
 });

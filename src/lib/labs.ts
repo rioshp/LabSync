@@ -11,7 +11,7 @@ import {
 } from '@react-native-firebase/firestore';
 import type { Lab, LabSchedule } from '@/features/labs/types';
 import { createId, firestoreSession, readId, readText } from './firestore-input';
-import { readCoordinates, readRadius } from './location';
+import { readCoordinates } from './location';
 
 export function parseLab(id: string, data: Record<string, unknown>): Lab {
   if (data.status !== 'active' && data.status !== 'archived')
@@ -21,9 +21,8 @@ export function parseLab(id: string, data: Record<string, unknown>): Lab {
     ...readCoordinates(data),
     name: readText(data.name, 'Nama laboratorium', 1, 100),
     description: typeof data.description === 'string' ? data.description : '',
-    radiusMeters: readRadius(data.radiusMeters),
     status: data.status,
-    assistantUid: readId(data.assistantUid, 'Pemilik laboratorium'),
+    aslabUid: readId(data.aslabUid, 'Pemilik laboratorium'),
   };
 }
 
@@ -65,16 +64,15 @@ export async function changeLab(
         name: readText(fields.name, 'Nama laboratorium', 1, 100),
         description: readText(fields.description ?? '', 'Keterangan', 0, 500),
         ...readCoordinates(fields),
-        radiusMeters: readRadius(fields.radiusMeters),
       };
   return runTransaction(db, async (tx) => {
     const ref = doc(db, 'labs', id);
     const existing = (await tx.get(ref)).data();
     const profile = (await tx.get(doc(db, 'users', uid))).data();
-    if (profile?.role !== 'asisten' || profile.accountStatus !== 'active')
-      throw new Error('Halaman ini khusus asisten aktif.');
-    if (existing && existing.assistantUid !== uid)
-      throw new Error('Laboratorium ini dikelola asisten lain.');
+    if (profile?.role !== 'aslab' || profile.accountStatus !== 'active')
+      throw new Error('Halaman ini khusus Aslab aktif.');
+    if (existing && existing.aslabUid !== uid)
+      throw new Error('Laboratorium ini dikelola Aslab lain.');
     if (creating && existing) {
       if (details && Object.entries(details).every(([key, value]) => existing[key] === value))
         return { id };
@@ -89,6 +87,7 @@ export async function changeLab(
         ...details,
         ...audit,
         assistantUid: uid,
+        aslabUid: uid,
         status: 'active',
         createdAt: serverTimestamp(),
         archivedAt: null,

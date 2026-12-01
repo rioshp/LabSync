@@ -10,7 +10,7 @@ import {
 } from './notification-triggers';
 import { decidePermit, recordParticipation } from './participation';
 import { getReviewAccess, submitReview } from './reviews';
-import { changeEnrollment, lookupStudent, lookupStudentsByName } from './roster';
+import { changeEnrollment, lookupStudent } from './roster';
 import { changeSession } from './sessions';
 
 type Fields = Record<string, unknown>;
@@ -28,7 +28,6 @@ const actions = {
   closeSession: (fields: Fields) => changeSession('closeSession', fields),
   cancelSession: (fields: Fields) => changeSession('cancelSession', fields),
   lookupStudent,
-  lookupStudentsByName,
   addStudent: (fields: Fields) => changeEnrollment('addStudent', fields),
   removeStudent: (fields: Fields) => changeEnrollment('removeStudent', fields),
   checkIn: (fields: Fields) => recordParticipation('checkIn', fields),
@@ -46,19 +45,19 @@ export async function mutate<T = unknown>(
   action: keyof typeof actions,
   fields: Fields,
 ): Promise<T> {
-  const result = (await actions[action](fields)) as T;
+  const result = await actions[action](fields);
+  const createdSessionId = result && 'id' in result ? result.id : undefined;
 
   // Jalankan trigger push notification setelah mutasi berhasil (non-blocking).
   try {
     if (
       action === 'createSession' &&
       typeof fields.classId === 'string' &&
-      result &&
-      typeof (result as { id?: unknown }).id === 'string'
+      typeof createdSessionId === 'string'
     ) {
       void notifySessionUpdated({
         classId: fields.classId,
-        sessionId: (result as { id: string }).id,
+        sessionId: createdSessionId,
         action: 'createSession',
       }).catch((err) => console.warn('Trigger notification createSession error:', err));
     } else if (
@@ -105,7 +104,7 @@ export async function mutate<T = unknown>(
     console.warn('Gagal memicu trigger notifikasi:', error);
   }
 
-  return result;
+  return result as T;
 }
 
 export function mutationError(error: unknown) {
