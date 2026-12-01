@@ -6,7 +6,12 @@ const { loadTypeScript } = require('./load-typescript.cjs');
 const policyPath = 'settings/practicumPolicy';
 const policy = { radiusMeters: 30, gracePeriodMinutes: 15, fineAmount: 10_000 };
 
-function fixture({ startsAt = Date.now() - 60 * 60_000, denyFirst = false, denyStaleCheckIn = false, denyStaleRecap = false } = {}) {
+function fixture({
+  startsAt = Date.now() - 60 * 60_000,
+  denyFirst = false,
+  denyStaleCheckIn = false,
+  denyStaleRecap = false,
+} = {}) {
   const records = new Map(
     Object.entries({
       'classes/class-a': {
@@ -72,14 +77,23 @@ function fixture({ startsAt = Date.now() - 60 * 60_000, denyFirst = false, denyS
           update: (path, data) => writes.set(path, { ...snapshot.get(path), ...data }),
         });
         if (denyFirst && attempt === 1) {
-          throw Object.assign(new Error('Timing rejected'), { code: 'firestore/permission-denied' });
+          throw Object.assign(new Error('Timing rejected'), {
+            code: 'firestore/permission-denied',
+          });
         }
         if (revision !== readRevision) {
-          if (denyStaleCheckIn && [...writes.keys()].some((path) => path.startsWith('attendances/'))) {
-            throw Object.assign(new Error('Stale check-in denied'), { code: 'firestore/permission-denied' });
+          if (
+            denyStaleCheckIn &&
+            [...writes.keys()].some((path) => path.startsWith('attendances/'))
+          ) {
+            throw Object.assign(new Error('Stale check-in denied'), {
+              code: 'firestore/permission-denied',
+            });
           }
           if (denyStaleRecap && writes.has('sessions/session-a')) {
-            throw Object.assign(new Error('Stale recap denied'), { code: 'firestore/permission-denied' });
+            throw Object.assign(new Error('Stale recap denied'), {
+              code: 'firestore/permission-denied',
+            });
           }
           continue;
         }
@@ -102,7 +116,10 @@ function fixture({ startsAt = Date.now() - 60 * 60_000, denyFirst = false, denyS
     './class-access': loadTypeScript('src/lib/class-access.ts'),
   };
   dependencies['./practicum-policy'] = loadTypeScript('src/lib/practicum-policy.ts', dependencies);
-  const { decidePermit, recordParticipation } = loadTypeScript('src/lib/participation.ts', dependencies);
+  const { decidePermit, recordParticipation } = loadTypeScript(
+    'src/lib/participation.ts',
+    dependencies,
+  );
   const { changeSession } = loadTypeScript('src/lib/sessions.ts', dependencies);
   return {
     records,
@@ -139,7 +156,11 @@ test('late attendance and fine use the global snapshot and retry without duplica
   data.records.set(policyPath, { ...policy, fineAmount: 20_000 });
   await data.checkIn();
   assert.equal(data.records.get('fines/' + id).amount, 10_000);
-  assert.deepEqual(data.records.get('sessions/session-a').recap, { present: 1, late: 1, excused: 0 });
+  assert.deepEqual(data.records.get('sessions/session-a').recap, {
+    present: 1,
+    late: 1,
+    excused: 0,
+  });
 });
 
 test('concurrent late check-ins both return success when rules deny the stale write', async () => {
@@ -148,7 +169,11 @@ test('concurrent late check-ins both return success when rules deny the stale wr
   assert.equal(results[0].id, results[1].id);
   assert.equal(results.filter(({ fineId }) => !!fineId).length, 1);
   assert.equal(results.filter(({ checkedInAt }) => typeof checkedInAt === 'number').length, 1);
-  assert.deepEqual(data.records.get('sessions/session-a').recap, { present: 1, late: 1, excused: 0 });
+  assert.deepEqual(data.records.get('sessions/session-a').recap, {
+    present: 1,
+    late: 1,
+    excused: 0,
+  });
 });
 
 test('check-in exactly at the grace deadline is on time with no fine', async (context) => {
@@ -157,7 +182,10 @@ test('check-in exactly at the grace deadline is on time with no fine', async (co
   const data = fixture({ startsAt: now - 15 * 60_000 });
   const { id, fineId } = await data.checkIn();
   const attendance = data.records.get('attendances/' + id);
-  assert.deepEqual([attendance.attendanceStatus, attendance.lateMinutes, fineId], ['on_time', 0, null]);
+  assert.deepEqual(
+    [attendance.attendanceStatus, attendance.lateMinutes, fineId],
+    ['on_time', 0, null],
+  );
   assert.equal(attendance.graceDeadlineAt.toMillis(), now);
   assert.equal(data.records.has('fines/' + id), false);
 });
@@ -200,7 +228,10 @@ test('opening past grace confirms the current schedule and policy and retries wi
   assert.ok(first.openingConfirmation);
   assert.equal(data.records.get(sessionPath).status, 'scheduled');
   data.records.set(policyPath, { ...policy, gracePeriodMinutes: 20 });
-  const second = await data.changeSession('openSession', { ...fields, openingConfirmation: first.openingConfirmation });
+  const second = await data.changeSession('openSession', {
+    ...fields,
+    openingConfirmation: first.openingConfirmation,
+  });
   assert.notEqual(first.openingConfirmation, second.openingConfirmation);
   const next = { ...fields, openingConfirmation: second.openingConfirmation };
   assert.equal((await data.changeSession('openSession', next)).changed, true);
@@ -227,7 +258,10 @@ test('a scheduled session from an older seed requires recreation before opening'
   session.status = 'scheduled';
   delete session.recap;
   data.setUser('second');
-  await assert.rejects(data.changeSession('openSession', { classId: 'class-a', sessionId: 'session-a' }), /penghitung rekap/);
+  await assert.rejects(
+    data.changeSession('openSession', { classId: 'class-a', sessionId: 'session-a' }),
+    /penghitung rekap/,
+  );
   assert.equal(session.status, 'scheduled');
 });
 
@@ -242,7 +276,10 @@ test('a server rejection just before the device deadline requires explicit late 
   assert.ok(retry.openingConfirmation);
   assert.equal(data.records.get(path).status, 'scheduled');
   assert.equal(data.records.has('labSchedules/session-a'), false);
-  await data.changeSession('openSession', { ...fields, openingConfirmation: retry.openingConfirmation });
+  await data.changeSession('openSession', {
+    ...fields,
+    openingConfirmation: retry.openingConfirmation,
+  });
   assert.equal(data.records.get(path).lateOpenConfirmed, true);
 });
 
@@ -250,7 +287,11 @@ test('approval before close updates the recap while late decisions leave the sna
   const data = fixture();
   const path = 'sessions/session-a';
   for (const id of ['a', 'b']) {
-    data.records.set('permits/' + id, { classId: 'class-a', sessionId: 'session-a', status: 'pending' });
+    data.records.set('permits/' + id, {
+      classId: 'class-a',
+      sessionId: 'session-a',
+      status: 'pending',
+    });
   }
   data.records.get(path).pendingPermitCount = 2;
   await data.checkIn();
@@ -260,7 +301,10 @@ test('approval before close updates the recap while late decisions leave the sna
   await data.changeSession('closeSession', { classId: 'class-a', sessionId: 'session-a' });
   await data.decidePermit({ permitId: 'b', decision: 'approved' });
   const session = data.records.get(path);
-  assert.deepEqual([session.presentCount, session.lateCount, session.excusedCount, session.pendingPermitCount], [1, 1, 1, 0]);
+  assert.deepEqual(
+    [session.presentCount, session.lateCount, session.excusedCount, session.pendingPermitCount],
+    [1, 1, 1, 0],
+  );
   assert.equal(data.records.has('fines/b'), false);
   assert.equal(data.records.has('attendances/b'), false);
   assert.equal(data.records.get('labSchedules/session-a').status, 'closed');
@@ -269,7 +313,11 @@ test('approval before close updates the recap while late decisions leave the sna
 test('closing and approving an outstanding permit retry a stale recap without rewriting history', async () => {
   const data = fixture({ denyStaleRecap: true });
   const sessionPath = 'sessions/session-a';
-  data.records.set('permits/permit-a', { classId: 'class-a', sessionId: 'session-a', status: 'pending' });
+  data.records.set('permits/permit-a', {
+    classId: 'class-a',
+    sessionId: 'session-a',
+    status: 'pending',
+  });
   data.records.get(sessionPath).pendingPermitCount = 1;
   data.setUser('second');
   await Promise.all([
