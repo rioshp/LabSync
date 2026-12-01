@@ -61,6 +61,7 @@ function fixtures(now) {
     startsAt: Timestamp.fromMillis(now.toMillis() + 3_600_000),
     endsAt: Timestamp.fromMillis(now.toMillis() + 7_200_000),
     pendingPermitCount: 0, openedAt: null, openedBy: null, closedAt: null, closedBy: null,
+    recap: { present: 0, late: 0, excused: 0 },
     cancelledAt: null,
   };
   return new Map([
@@ -204,4 +205,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { demoCredentials, fixtures, resetDemoCredentials, seedSprint4 };
+module.exports = { accounts, demoCredentials, fixtures, recognizedEmail, resetDemoCredentials, seedSprint4 };

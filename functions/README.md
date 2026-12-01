@@ -77,3 +77,24 @@ node functions/scripts/transfer-aslab.cjs --project "$FIREBASE_DEV_PROJECT_ID" -
 ```
 
 `npm test --prefix functions` menguji model dan skrip operator dengan data tiruan. `npm run check --prefix functions` memeriksa sintaks CLI.
+
+## Hapus dan buat ulang seed Sprint 4
+
+Hentikan penggunaan akun demo sampai reset selesai. Dry-run menampilkan jumlah akun dan dokumen. Hapus hanya fixture dan data praktik di dua kelas demo. Reset menjaga kebijakan global dan berhenti bila menemukan rujukan master dari kelas lain, peserta di luar seed, atau pembayaran di kelas demo. Bila penghapusan akun Auth terputus, ulangi perintah hapus sebelum membuat seed baru.
+
+```sh
+node functions/scripts/delete-sprint4-seed.cjs --project "$FIREBASE_DEV_PROJECT_ID"
+node functions/scripts/delete-sprint4-seed.cjs --project "$FIREBASE_DEV_PROJECT_ID" --apply --confirm-project "$FIREBASE_DEV_PROJECT_ID"
+node functions/scripts/seed-sprint4.cjs --project "$FIREBASE_DEV_PROJECT_ID" --apply --confirm-project "$FIREBASE_DEV_PROJECT_ID" --credentials-file "$DEMO_LOGIN_FILE"
+```
+
+Pakai file login lama untuk mempertahankan password demo atau path baru untuk menghasilkan password baru.
+
+## Uji operasional sesi langsung ke Firebase
+
+Perintah pertama membaca fixture untuk memeriksa akses tiga peran. Setelah rules Branch 3 dirilis dan seed dibuat ulang, gunakan perintah kedua untuk menguji transaksi. Uji transaksi membuat kelas, lab, mata kuliah, dan sesi baru berawalan `s4-qa-` lalu mengarsipkannya saat selesai. File login tetap di luar repo. Waktu listener SDK dilaporkan untuk melihat sinkronisasi dari klien pengujian.
+
+```sh
+node tests/firebase.branch3-live.cjs --project "$FIREBASE_DEV_PROJECT_ID" --credentials-file "$DEMO_LOGIN_FILE"
+node tests/firebase.branch3-live.cjs --project "$FIREBASE_DEV_PROJECT_ID" --credentials-file "$DEMO_LOGIN_FILE" --apply --confirm-project "$FIREBASE_DEV_PROJECT_ID"
+```

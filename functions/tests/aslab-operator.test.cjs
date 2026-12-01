@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { fixtures, resetDemoCredentials, seedSprint4 } = require('../scripts/seed-sprint4.cjs');
 const { transferClass } = require('../scripts/transfer-aslab.cjs');
+const { deleteSprint4Seed } = require('../scripts/delete-sprint4-seed.cjs');
 const { Timestamp } = require('firebase-admin/firestore');
 
 function memory() {
@@ -14,6 +15,7 @@ function memory() {
       if (!accounts.has(uid)) throw Object.assign(new Error('missing'), { code: 'auth/user-not-found' });
       return accounts.get(uid);
     },
+    deleteUser: async (uid) => accounts.delete(uid),
     createUser: async ({ password: _secret, ...account }) => accounts.set(account.uid, account),
     updateUser: async (uid, { password: _secret, ...changes }) => accounts.set(uid, { ...accounts.get(uid), ...changes }),
   };
@@ -35,6 +37,7 @@ function memory() {
             .map(snapshot);
           return { docs: selected, size: selected.length, empty: selected.length === 0 };
         },
+        get: async () => query.evaluate(),
       };
       return query;
     },
@@ -42,7 +45,8 @@ function memory() {
       const writes = [];
       const result = await run({
         getAll: async (...refs) => refs.map(snapshot),
-        get: async (query) => query.evaluate(),
+        get: async (target) => typeof target === 'string' ? snapshot(target) : target.evaluate(),
+        delete: (ref) => writes.push(() => docs.delete(ref)),
         create: (ref, data) => writes.push(() => docs.set(ref, data)),
         update: (ref, data) => writes.push(() => docs.set(ref, { ...docs.get(ref), ...data })),
       });
@@ -69,6 +73,36 @@ test('seed is additive, idempotent, and verifies explicit Asprak assignments', a
   const [firstClass] = [...data.docs.entries()].filter(([path]) => path.startsWith('classes/')).map(([, row]) => row);
   assert.equal(firstClass.asprakUids.length, 2);
   assert.equal(data.accounts.get('labsync-s4-demo-aslab-a').email, 'aslab1@labsync.test');
+});
+
+test('demo reset preserves shared data and reseeds with zero recap counters', async () => {
+  const data = memory();
+  await seedSprint4({ ...data, apply: true });
+  const [classPath, classroom] = [...data.docs].find(([path]) => path.startsWith('classes/'));
+  const classId = classPath.split('/')[1];
+  const policy = data.docs.get('settings/practicumPolicy');
+  data.docs.set('users/real', { role: 'aslab' });
+  data.docs.set('sessions/real', { classId: 'real-class', recap: { present: 2, late: 1, excused: 0 } });
+  data.docs.set('sessions/extra-demo', { classId, status: 'closed' });
+  data.docs.set('attendances/demo', { classId, studentUid: 'labsync-s4-demo-praktikan-a' });
+  data.docs.set('pushTokens/labsync-s4-demo-aslab-a', { enabled: true });
+  assert.deepEqual(await deleteSprint4Seed(data), { accounts: 7, documents: 19, applied: false });
+  assert.equal(data.accounts.size, 7);
+  assert.ok(data.docs.has('sessions/extra-demo'));
+  data.docs.set('classes/linked', { classId: 'linked', courseId: classroom.courseId });
+  await assert.rejects(deleteSprint4Seed({ ...data, apply: true }), /masih dipakai kelas lain/);
+  data.docs.delete('classes/linked');
+  data.docs.set('attendances/real', { classId, studentUid: 'real' });
+  await assert.rejects(deleteSprint4Seed({ ...data, apply: true }), /praktikan di luar seed/);
+  data.docs.delete('attendances/real');
+  assert.deepEqual(await deleteSprint4Seed({ ...data, apply: true }), { accounts: 7, documents: 19, applied: true });
+  assert.equal(data.accounts.size, 0);
+  assert.deepEqual([...data.docs.keys()].sort(), ['sessions/real', 'settings/practicumPolicy', 'users/real']);
+  assert.equal(data.docs.get('settings/practicumPolicy'), policy);
+  assert.deepEqual(await deleteSprint4Seed({ ...data, apply: true }), { accounts: 0, documents: 0, applied: true });
+  assert.equal((await seedSprint4({ ...data, apply: true })).createdAccounts, 7);
+  const session = [...data.docs].find(([path]) => path.startsWith('sessions/labsync-s4-demo-'))[1];
+  assert.deepEqual(session.recap, { present: 0, late: 0, excused: 0 });
 });
 
 test('demo login reset accepts old and new fixture emails while keeping class identities', async () => {

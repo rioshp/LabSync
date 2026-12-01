@@ -1,0 +1,171 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { readFileSync } = require('node:fs');
+const { parseArgs } = require('node:util');
+const { initializeApp, deleteApp } = require('firebase/app');
+const { getAuth, signInWithEmailAndPassword } = require('firebase/auth');
+const firestore = require('firebase/firestore');
+const { loadTypeScript } = require('./load-typescript.cjs');
+
+const { collection, doc, getDocFromServer, getDocsFromServer, getFirestore, onSnapshot, query,
+  serverTimestamp, terminate, updateDoc, where } = firestore;
+const devices = [];
+const classId = 'labsync-s4-demo-aslab-a~ppk-c1';
+const scheduledId = 'labsync-s4-demo-asprak-a~demo-1';
+const denied = (error) => error.code === 'permission-denied';
+
+const location = loadTypeScript('src/lib/location.ts');
+const input = loadTypeScript('src/lib/firestore-input.ts');
+const errors = loadTypeScript('src/lib/firebase-error.ts');
+const access = loadTypeScript('src/lib/class-access.ts');
+
+async function signIn(config, passwords, name) {
+  const email = name + '@labsync.test';
+  const app = initializeApp(config, name);
+  const db = getFirestore(app);
+  devices.push({ app, db });
+  assert.equal(typeof passwords[email], 'string', 'Akun demo tidak ada di file login: ' + email);
+  const { user } = await signInWithEmailAndPassword(getAuth(app), email, passwords[email]);
+  assert.ok(user.emailVerified);
+  const uid = user.uid;
+  const deps = {
+    '@react-native-firebase/firestore': firestore,
+    './firestore-input': { ...input, firestoreSession: async () => ({ db, uid }) },
+    './location': location, './firebase-error': errors, './class-access': access,
+  };
+  deps['./practicum-policy'] = loadTypeScript('src/lib/practicum-policy.ts', deps);
+  const service = ['classes', 'courses', 'labs', 'staff', 'roster', 'sessions', 'participation'];
+  return Object.assign({ uid, db }, ...service.map((item) => loadTypeScript('src/lib/' + item + '.ts', deps)));
+}
+
+async function checkAccess(owner, second, outsider, student, otherStudent) {
+  const assigned = await getDocsFromServer(query(collection(second.db, 'classes'),
+    where('asprakUids', 'array-contains', second.uid), where('status', '==', 'active')));
+  assert.ok(assigned.docs.some((item) => item.id === classId));
+  for (const { db } of [second, student, owner]) {
+    const session = await getDocFromServer(doc(db, 'sessions', scheduledId));
+    assert.equal(session.data()?.classId, classId);
+  }
+  const summary = await getDocFromServer(doc(second.db, 'reviewSummaries', scheduledId));
+  if (summary.exists()) assert.equal(summary.data().classId, classId);
+  await getDocsFromServer(query(collection(second.db, 'permits'),
+    where('classId', '==', classId), where('sessionId', '==', scheduledId)));
+  await assert.rejects(getDocFromServer(doc(outsider.db, 'reviewSummaries', scheduledId)), denied);
+  await assert.rejects(getDocFromServer(doc(otherStudent.db, 'sessions', scheduledId)), denied);
+  await assert.rejects(getDocsFromServer(query(collection(outsider.db, 'permits'),
+    where('classId', '==', classId))), denied);
+  console.log('Akses tiga peran dan penolakan akun di luar kelas lulus.');
+}
+
+async function observeStatus(ref, status, change) {
+  let stop;
+  let timeout;
+  const updated = new Promise((resolve, reject) => {
+    timeout = setTimeout(() => reject(new Error('Listener tidak menerima status ' + status)), 15_000);
+    stop = onSnapshot(ref, { includeMetadataChanges: true }, (snapshot) => {
+      if (!snapshot.metadata.fromCache && snapshot.data()?.status === status) resolve(Date.now());
+    }, reject);
+  });
+  try {
+    const started = Date.now();
+    const [result, observed] = await Promise.all([change(), updated]);
+    console.log('Listener SDK menerima ' + status + ' dalam ' + (observed - started) + ' ms.');
+    return result;
+  } finally {
+    clearTimeout(timeout);
+    stop();
+  }
+}
+
+async function checkTransactions(owner, first, second, outsider, student, otherStudent) {
+  await assert.rejects(getDocsFromServer(query(collection(second.db, 'classes'),
+    where('asprakUids', 'array-contains', second.uid))), denied, 'Rules Branch 3 harus aktif sebelum uji transaksi.');
+  const seeded = await getDocFromServer(doc(owner.db, 'sessions', scheduledId));
+  assert.ok(seeded.data()?.recap, 'Buat ulang seed Branch 3 sebelum uji transaksi.');
+  const run = 's4-qa-' + randomUUID();
+  console.log('Fixture pengujian ' + run);
+  const coords = { latitude: -7.9525, longitude: 112.613 };
+  const { id: courseId } = await owner.changeCourse('createCourse', { name: run, requestId: run });
+  const { id: labId } = await owner.changeLab('createLab', { name: run, requestId: run, ...coords });
+  const { id: idClass } = await owner.changeClass('createClass', {
+    name: run, requestId: run, courseId, labId,
+  });
+  await owner.assignAsprak(idClass, [first.uid, second.uid]);
+  for (const { uid } of [student, otherStudent]) {
+    await owner.changeEnrollment('addStudent', { classId: idClass, studentUid: uid });
+  }
+  const policy = (await getDocFromServer(doc(owner.db, 'settings/practicumPolicy'))).data();
+  const { id: sessionId } = await owner.changeSession('createSession', {
+    classId: idClass, requestId: run, moduleTitle: run, room: run,
+    startsAt: Date.now() - (policy.gracePeriodMinutes + 5) * 60_000,
+    endsAt: Date.now() + 60_000,
+  });
+  const fields = { classId: idClass, sessionId };
+  const studentSession = doc(student.db, 'sessions', sessionId);
+  await assert.rejects(owner.changeSession('openSession', fields), /Hanya Asprak/);
+  await assert.rejects(outsider.changeSession('openSession', fields), denied);
+  const permit = await otherStudent.recordParticipation('submitPermit', {
+    ...fields, reason: 'Izin untuk pengujian integrasi Sprint 4.',
+  });
+  await second.decidePermit({ permitId: permit.id, decision: 'approved' });
+  const prompt = await second.changeSession('openSession', fields);
+  assert.ok(prompt.openingConfirmation);
+  assert.equal((await getDocFromServer(studentSession)).data().status, 'scheduled');
+  await observeStatus(studentSession, 'open', () => second.changeSession('openSession', {
+    ...fields, openingConfirmation: prompt.openingConfirmation,
+  }));
+  assert.equal((await getDocFromServer(studentSession)).data().openedBy, second.uid);
+  const attendanceId = sessionId + '~' + student.uid;
+  await assert.rejects(updateDoc(studentSession, {
+    recap: { present: 1, late: 1, excused: 1 }, lastAttendanceChangeId: attendanceId, updatedAt: serverTimestamp(),
+  }), denied);
+  const checkIn = () => student.recordParticipation('checkIn', {
+    ...fields, location: { ...coords, accuracy: 5, capturedAt: Date.now() },
+  });
+  await Promise.all([checkIn(), checkIn()]);
+  const attendance = await getDocFromServer(doc(student.db, 'attendances', attendanceId));
+  assert.equal(attendance.data()?.attendanceStatus, 'late');
+  const fine = await getDocFromServer(doc(student.db, 'fines', attendanceId));
+  if (policy.fineAmount > 0) assert.equal(fine.data()?.amount, policy.fineAmount);
+  else assert.equal(fine.exists(), false);
+  for (const name of ['attendances', 'fines']) {
+    assert.equal((await getDocFromServer(doc(otherStudent.db, name, permit.id))).exists(), false);
+  }
+  await observeStatus(studentSession, 'closed', () => first.changeSession('closeSession', fields));
+  const closed = (await getDocFromServer(studentSession)).data();
+  assert.deepEqual([closed.presentCount, closed.lateCount, closed.excusedCount], [1, 1, 1]);
+  const projection = await getDocFromServer(doc(student.db, 'labSchedules', sessionId));
+  assert.equal(projection.data()?.status, 'closed');
+  for (const { uid } of [student, otherStudent]) {
+    await owner.changeEnrollment('removeStudent', { classId: idClass, studentUid: uid });
+  }
+  await owner.changeClass('archiveClass', { classId: idClass });
+  await owner.changeCourse('archiveCourse', { courseId });
+  await owner.changeLab('archiveLab', { labId });
+  console.log('Buka/tutup lintas Asprak, izin bebas denda, presensi, rekap, dan proyeksi lulus. Fixture QA diarsipkan.');
+}
+
+async function main() {
+  const { values } = parseArgs({ options: {
+    project: { type: 'string' }, 'credentials-file': { type: 'string' },
+    apply: { type: 'boolean' }, 'confirm-project': { type: 'string' },
+  } });
+  const { project, apply } = values;
+  const nativeConfig = require('../google-services.json');
+  if (!project || !values['credentials-file'] || project !== nativeConfig.project_info.project_id ||
+      (apply && project !== values['confirm-project']) ||
+      process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+    throw new Error('Gunakan --project ID yang sesuai konfigurasi dan --credentials-file FILE. Uji transaksi memakai --apply --confirm-project ID.');
+  }
+  const config = { projectId: project, apiKey: nativeConfig.client[0].api_key[0].current_key };
+  const passwords = JSON.parse(readFileSync(values['credentials-file'], 'utf8'));
+  const roles = ['aslab1', 'asprak1', 'asprak2', 'asprak3', 'praktikan1', 'praktikan2'];
+  const [owner, first, second, outsider, student, otherStudent] = await Promise.all(roles.map((role) => signIn(config, passwords, role)));
+  await checkAccess(owner, second, outsider, student, otherStudent);
+  if (apply) await checkTransactions(owner, first, second, outsider, student, otherStudent);
+}
+
+main().catch((error) => { console.error(error.code ?? '', error.message); process.exitCode = 1; })
+  .finally(() => Promise.all(devices.map(async ({ app, db }) => { await terminate(db); await deleteApp(app); })));
