@@ -45,9 +45,11 @@ export async function changeSession(action: SessionAction, fields: Record<string
   const requestedSchedule =
     action === 'createSession' || action === 'updateSession' ? sessionSchedule(fields) : null;
   let nearOpeningDeadline = false;
+  let attemptedClose = false;
 
   const change = (promptAfterServerRejection = false) => runTransaction(db, async (tx) => {
     nearOpeningDeadline = false;
+    attemptedClose = false;
     const classData = (await tx.get(classRef)).data();
     const session = (await tx.get(ref)).data();
     const projection = (await tx.get(doc(db, 'labSchedules', sessionId))).data();
@@ -184,6 +186,7 @@ export async function changeSession(action: SessionAction, fields: Record<string
       throw new Error('Penghitung sesi terbuka belum sesuai. Hubungi pengelola data.');
     if (action !== 'openSession' && classData.unfinishedSessionCount < 1)
       throw new Error('Penghitung sesi kelas tidak cocok. Hubungi pengelola.');
+    attemptedClose = action === 'closeSession';
     tx.update(classRef, {
       lastSessionChangeId: sessionId,
       updatedAt: timestamp,
@@ -211,10 +214,12 @@ export async function changeSession(action: SessionAction, fields: Record<string
   try {
     return await change();
   } catch (error) {
-    if (nearOpeningDeadline && firebaseErrorCode(error) === 'permission-denied') {
+    if (firebaseErrorCode(error) !== 'permission-denied') throw error;
+    if (nearOpeningDeadline) {
       // The server can cross the deadline before the device clock. Ask again without writing.
       return change(true);
     }
+    if (attemptedClose) return change();
     throw error;
   }
 }

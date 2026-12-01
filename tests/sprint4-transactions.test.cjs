@@ -6,7 +6,7 @@ const { loadTypeScript } = require('./load-typescript.cjs');
 const policyPath = 'settings/practicumPolicy';
 const policy = { radiusMeters: 30, gracePeriodMinutes: 15, fineAmount: 10_000 };
 
-function fixture({ startsAt = Date.now() - 60 * 60_000, denyFirst = false } = {}) {
+function fixture({ startsAt = Date.now() - 60 * 60_000, denyFirst = false, denyStaleCheckIn = false, denyStaleRecap = false } = {}) {
   const records = new Map(
     Object.entries({
       'classes/class-a': {
@@ -55,6 +55,7 @@ function fixture({ startsAt = Date.now() - 60 * 60_000, denyFirst = false } = {}
   const firestore = {
     Timestamp,
     doc: (_db, ...parts) => parts.join('/'),
+    getDocFromServer: async (path) => ({ data: () => records.get(path) }),
     serverTimestamp: () => Timestamp.now(),
     runTransaction: async (_db, callback) => {
       for (let retry = 0; retry < 5; retry += 1) {
@@ -73,7 +74,15 @@ function fixture({ startsAt = Date.now() - 60 * 60_000, denyFirst = false } = {}
         if (denyFirst && attempt === 1) {
           throw Object.assign(new Error('Timing rejected'), { code: 'firestore/permission-denied' });
         }
-        if (revision !== readRevision) continue;
+        if (revision !== readRevision) {
+          if (denyStaleCheckIn && [...writes.keys()].some((path) => path.startsWith('attendances/'))) {
+            throw Object.assign(new Error('Stale check-in denied'), { code: 'firestore/permission-denied' });
+          }
+          if (denyStaleRecap && writes.has('sessions/session-a')) {
+            throw Object.assign(new Error('Stale recap denied'), { code: 'firestore/permission-denied' });
+          }
+          continue;
+        }
         writes.forEach((data, path) => records.set(path, data));
         if (writes.size) revision += 1;
         return result;
@@ -130,6 +139,15 @@ test('late attendance and fine use the global snapshot and retry without duplica
   data.records.set(policyPath, { ...policy, fineAmount: 20_000 });
   await data.checkIn();
   assert.equal(data.records.get('fines/' + id).amount, 10_000);
+  assert.deepEqual(data.records.get('sessions/session-a').recap, { present: 1, late: 1, excused: 0 });
+});
+
+test('concurrent late check-ins both return success when rules deny the stale write', async () => {
+  const data = fixture({ denyStaleCheckIn: true });
+  const results = await Promise.all([data.checkIn(), data.checkIn()]);
+  assert.equal(results[0].id, results[1].id);
+  assert.equal(results.filter(({ fineId }) => !!fineId).length, 1);
+  assert.equal(results.filter(({ checkedInAt }) => typeof checkedInAt === 'number').length, 1);
   assert.deepEqual(data.records.get('sessions/session-a').recap, { present: 1, late: 1, excused: 0 });
 });
 
@@ -246,6 +264,24 @@ test('approval before close updates the recap while late decisions leave the sna
   assert.equal(data.records.has('fines/b'), false);
   assert.equal(data.records.has('attendances/b'), false);
   assert.equal(data.records.get('labSchedules/session-a').status, 'closed');
+});
+
+test('closing and approving an outstanding permit retry a stale recap without rewriting history', async () => {
+  const data = fixture({ denyStaleRecap: true });
+  const sessionPath = 'sessions/session-a';
+  data.records.set('permits/permit-a', { classId: 'class-a', sessionId: 'session-a', status: 'pending' });
+  data.records.get(sessionPath).pendingPermitCount = 1;
+  data.setUser('second');
+  await Promise.all([
+    data.decidePermit({ permitId: 'permit-a', decision: 'approved' }),
+    data.changeSession('closeSession', { classId: 'class-a', sessionId: 'session-a' }),
+  ]);
+  const session = data.records.get(sessionPath);
+  assert.equal(session.status, 'closed');
+  assert.equal(data.records.get('permits/permit-a').status, 'approved');
+  assert.equal(session.pendingPermitCount, 0);
+  assert.equal(session.excusedCount, session.recap.excused);
+  assert.ok(data.attempts() > 2);
 });
 
 test('global radius rejects locations formerly covered by the old lab radius', async () => {

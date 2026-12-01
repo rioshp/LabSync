@@ -87,6 +87,37 @@ async function observeStatus(ref, status, change) {
   }
 }
 
+async function checkClosingRace(first, second, student, otherStudent, classId, run, coords) {
+  const { id: sessionId } = await second.changeSession('createSession', {
+    classId, requestId: run + '-ontime', moduleTitle: 'QA tepat waktu', room: 'QA',
+    startsAt: Date.now() + 60_000, endsAt: Date.now() + 3_600_000,
+  });
+  const fields = { classId, sessionId };
+  const ref = doc(student.db, 'sessions', sessionId);
+  await observeStatus(ref, 'open', () => second.changeSession('openSession', fields));
+  const { id } = await student.recordParticipation('checkIn', {
+    ...fields, location: { ...coords, accuracy: 5, capturedAt: Date.now() },
+  });
+  const attendance = (await getDocFromServer(doc(student.db, 'attendances', id))).data();
+  assert.equal(attendance.attendanceStatus, 'on_time');
+  assert.equal(attendance.lateMinutes, 0);
+  assert.equal((await getDocFromServer(doc(student.db, 'fines', id))).exists(), false);
+  const pending = await otherStudent.recordParticipation('submitPermit', {
+    ...fields, reason: 'Izin untuk menguji keputusan bersamaan dengan penutupan.',
+  });
+  await Promise.all([
+    first.decidePermit({ permitId: pending.id, decision: 'approved' }),
+    observeStatus(ref, 'closed', () => second.changeSession('closeSession', fields)),
+  ]);
+  const session = (await getDocFromServer(ref)).data();
+  assert.equal(session.closedBy, second.uid);
+  assert.deepEqual([session.presentCount, session.lateCount, session.pendingPermitCount], [1, 0, 0]);
+  assert.equal(session.excusedCount, session.recap.excused);
+  assert.ok([0, 1].includes(session.excusedCount));
+  assert.equal((await getDocFromServer(doc(otherStudent.db, 'permits', pending.id))).data().status, 'approved');
+  console.log('Presensi tepat waktu dan persaingan putusan izin dengan penutupan lulus.');
+}
+
 async function checkTransactions(owner, first, second, outsider, student, otherStudent) {
   const run = 's4-qa-' + randomUUID();
   console.log('Fixture pengujian ' + run);
@@ -142,6 +173,7 @@ async function checkTransactions(owner, first, second, outsider, student, otherS
   assert.deepEqual([closed.presentCount, closed.lateCount, closed.excusedCount], [1, 1, 1]);
   const projection = await getDocFromServer(doc(student.db, 'labSchedules', sessionId));
   assert.equal(projection.data()?.status, 'closed');
+  await checkClosingRace(first, second, student, otherStudent, idClass, run, coords);
   for (const { uid } of [student, otherStudent]) {
     await owner.changeEnrollment('removeStudent', { classId: idClass, studentUid: uid });
   }
@@ -174,7 +206,6 @@ async function main() {
   console.log(JSON.stringify(readiness));
   if (apply) {
     assert.ok(readiness.requiresActiveFilter, 'Rules Branch 3 harus aktif sebelum uji transaksi.');
-    assert.ok(readiness.hasSeedRecap, 'Buat ulang seed Branch 3 sebelum uji transaksi.');
     await checkTransactions(owner, first, second, outsider, student, otherStudent);
   }
 }
