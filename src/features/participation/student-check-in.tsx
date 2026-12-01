@@ -13,10 +13,11 @@ import {
   type Coordinates,
 } from '@/lib/location';
 import { mutate, mutationError } from '@/lib/mutations';
+import { PRACTICUM_POLICY_PATH, type PracticumPolicy } from '@/lib/practicum-policy';
 import { useLive, type Attendance, type ClassInfo, type Permit, type Session } from './data';
 import { Card, Feedback, Page, styles } from './ui';
 
-type CheckInLab = Coordinates & { name: string; radiusMeters: number; status: 'active' | 'archived' };
+type CheckInLab = Coordinates & { name: string; status: 'active' | 'archived' };
 
 export default function StudentCheckIn() {
   const { user, role } = useAuth();
@@ -53,11 +54,7 @@ function CheckIn({ uid, classId, sessionId }: { uid: string; classId: string; se
   const lock = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
-  const session = useLive<Session>(
-    uid,
-    { kind: 'doc', path: `classes/${classId}/sessions/${sessionId}` },
-    attempt,
-  );
+  const session = useLive<Session>(uid, { kind: 'doc', path: `sessions/${sessionId}` }, attempt);
   const context = useLive<ClassInfo>(uid, { kind: 'doc', path: `classes/${classId}` }, attempt);
   const attendance = useLive<Attendance>(
     uid,
@@ -69,7 +66,13 @@ function CheckIn({ uid, classId, sessionId }: { uid: string; classId: string; se
     { kind: 'doc', path: `permits/${sessionId}~${uid}` },
     attempt,
   );
-  const labId = session.data?.labId;
+  const sessionData = session.data?.classId === classId ? session.data : null;
+  const labId = sessionData?.labId;
+  const policy = useLive<PracticumPolicy>(
+    uid,
+    { kind: 'doc', path: PRACTICUM_POLICY_PATH },
+    attempt,
+  );
   const lab = useLive<CheckInLab>(
     uid,
     labId ? { kind: 'doc', path: `labs/${labId}` } : null,
@@ -78,20 +81,24 @@ function CheckIn({ uid, classId, sessionId }: { uid: string; classId: string; se
   const present = !!attendance.data || sent;
   const blockedPermit = permit.data?.status === 'pending' || permit.data?.status === 'approved';
   const eligible =
-    !present && !blockedPermit && session.data?.status === 'open' && lab.data?.status === 'active';
+    !present &&
+    !blockedPermit &&
+    sessionData?.status === 'open' &&
+    lab.data?.status === 'active' &&
+    !!policy.data;
   const location = useDeviceLocation(eligible);
-  const sources = [session, context, attendance, permit, lab];
+  const sources = [session, context, attendance, permit, lab, policy];
   const loading = sources.some((source) => source.loading);
   const dataError = sources.find((source) => source.error)?.error ?? null;
   const offline = sources.some((source) => source.offline);
   let proximity: ReturnType<typeof evaluateLabProximity> | null = null;
   let locationMessage: string | null = null;
-  if (eligible && location.sample && lab.data) {
+  if (eligible && location.sample && lab.data && policy.data) {
     try {
       proximity = evaluateLabProximity(
         location.sample,
         lab.data,
-        lab.data.radiusMeters,
+        policy.data.radiusMeters,
         location.now,
       );
     } catch (err) {
@@ -115,26 +122,26 @@ function CheckIn({ uid, classId, sessionId }: { uid: string; classId: string; se
     }
   }
   return (
-    <Page detail title="Presensi lokasi" subtitle={session.data?.moduleTitle}>
+    <Page detail title="Presensi lokasi" subtitle={sessionData?.moduleTitle}>
       <Feedback
         loading={loading}
         error={dataError}
         offline={offline}
         retry={() => setAttempt((n) => n + 1)}
       />
-      {context.data && session.data ? (
+      {context.data && sessionData ? (
         <Card title={context.data.name}>
-          <Text style={styles.text}>{lab.data?.name ?? session.data.room}</Text>
+          <Text style={styles.text}>{lab.data?.name ?? sessionData.room}</Text>
           <Text style={styles.muted}>
-            {formatDateTime(session.data.startsAt.toDate(), context.data.timeZone)}
+            {formatDateTime(sessionData.startsAt.toDate(), context.data.timeZone)}
           </Text>
           <Text style={styles.badgeSoft}>
             Status sesi:{' '}
-            {session.data.status === 'open'
+            {sessionData.status === 'open'
               ? 'Dibuka'
-              : session.data.status === 'closed'
+              : sessionData.status === 'closed'
                 ? 'Selesai'
-                : session.data.status === 'scheduled'
+                : sessionData.status === 'scheduled'
                   ? 'Terjadwal'
                   : 'Dibatalkan'}
           </Text>
@@ -154,16 +161,18 @@ function CheckIn({ uid, classId, sessionId }: { uid: string; classId: string; se
             <Text style={styles.text}>
               Izin menunggu atau sudah disetujui. Presensi tidak tersedia.
             </Text>
-          ) : session.data?.status !== 'open' ? (
+          ) : sessionData?.status !== 'open' ? (
             <Text style={styles.text}>Presensi hanya tersedia saat sesi dibuka asisten.</Text>
           ) : !labId ? (
             <Text style={styles.text}>Lokasi sesi belum disiapkan asisten.</Text>
           ) : !lab.data || lab.data.status !== 'active' ? (
             <Text style={styles.text}>Laboratorium tidak aktif. Hubungi asisten.</Text>
+          ) : !policy.data ? (
+            <Text style={styles.text}>Kebijakan presensi belum diatur oleh Aslab.</Text>
           ) : (
             <>
               <Text style={styles.text}>
-                Batas area presensi: {lab.data.radiusMeters} meter.
+                Batas area presensi: {policy.data.radiusMeters} meter.
               </Text>
               {proximity ? (
                 <Text style={styles.text}>

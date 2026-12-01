@@ -90,21 +90,17 @@ function SessionDetail({
   const [attempt, setAttempt] = useState(0);
 
   const classInfo = useLive<ClassInfo>(uid, { kind: 'doc', path: 'classes/' + classId }, attempt);
-  const session = useLive<Session>(
-    uid,
-    { kind: 'doc', path: 'classes/' + classId + '/sessions/' + sessionId },
-    attempt,
-  );
+  const session = useLive<Session>(uid, { kind: 'doc', path: 'sessions/' + sessionId }, attempt);
   const attendance = useLive<Attendance>(uid, ownRecord('attendances', uid, sessionId), attempt);
   const permits = useLive<Permit>(uid, ownRecord('permits', uid, sessionId), attempt);
   const connectedData = [classInfo, session, attendance, permits];
   const error = connectedData.find((source) => source.error)?.error ?? null;
   const loading = connectedData.some((source) => source.loading);
   const offline = connectedData.some((source) => source.offline);
-  const current = session.data;
+  const current = session.data?.classId === classId ? session.data : null;
   const context = classInfo.data;
-  const present = attendance.data;
-  const permit = permits.data;
+  const present = attendance.data?.classId === classId ? attendance.data : null;
+  const permit = permits.data?.classId === classId ? permits.data : null;
   const permitBlocks = permit && permit.status !== 'rejected';
   const canReview = !!present && (current?.status === 'open' || current?.status === 'closed');
   const reviews = useLive<Review>(

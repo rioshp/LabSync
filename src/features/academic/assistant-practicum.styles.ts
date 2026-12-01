@@ -78,11 +78,6 @@ export const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.72)',
     fontSize: 13,
   },
-  darkActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
   detailBody: {
     width: '100%',
     maxWidth: 680,
@@ -107,24 +102,6 @@ export const styles = StyleSheet.create({
   },
   descriptionOnDark: {
     color: 'rgba(255, 255, 255, 0.76)',
-  },
-  notice: {
-    backgroundColor: BrandColors.paper,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: BrandColors.line,
-    padding: 14,
-    gap: 8,
-  },
-  noticeText: {
-    color: BrandColors.ink,
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  dismissText: {
-    color: BrandColors.ink,
-    fontSize: 13,
-    fontWeight: '800',
   },
   primaryButton: {
     minHeight: 48,
@@ -250,55 +227,6 @@ export const styles = StyleSheet.create({
     color: BrandColors.paper,
     fontWeight: '800',
   },
-  addStudentCard: {
-    backgroundColor: BrandColors.paper,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: BrandColors.line,
-    padding: 14,
-    gap: 10,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.05,
-    shadowRadius: 14,
-    elevation: 2,
-  },
-  addStudentRow: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-  },
-  searchInputWrap: {
-    flex: 1,
-    minHeight: 44,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: BrandColors.inputBorder,
-    backgroundColor: BrandColors.paper,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  searchInput: {
-    flex: 1,
-    color: BrandColors.ink,
-    fontSize: 14,
-    paddingVertical: 8,
-  },
-  searchButton: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: 999,
-    backgroundColor: BrandColors.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  searchButtonText: {
-    color: BrandColors.paper,
-    fontSize: 13,
-    fontWeight: '800',
-  },
   input: {
     minHeight: 46,
     paddingHorizontal: 14,
@@ -309,12 +237,6 @@ export const styles = StyleSheet.create({
     backgroundColor: BrandColors.paper,
     color: BrandColors.ink,
     fontSize: 14,
-  },
-  linkText: {
-    color: BrandColors.ink,
-    fontSize: 12.5,
-    fontWeight: '700',
-    textDecorationLine: 'underline',
   },
   rosterCard: {
     backgroundColor: BrandColors.paper,
@@ -402,10 +324,6 @@ export const styles = StyleSheet.create({
   smallButtonFlex: {
     flex: 1,
   },
-  smallButtonOnDark: {
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
-    borderColor: 'rgba(255, 255, 255, 0.25)',
-  },
   smallButtonDanger: {
     backgroundColor: BrandColors.paper,
     borderWidth: 1.5,
@@ -415,9 +333,6 @@ export const styles = StyleSheet.create({
     color: BrandColors.ink,
     fontSize: 12.5,
     fontWeight: '700',
-  },
-  smallButtonTextOnDark: {
-    color: BrandColors.paper,
   },
   emptyCard: {
     backgroundColor: BrandColors.paper,

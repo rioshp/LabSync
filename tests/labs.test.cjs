@@ -9,7 +9,7 @@ const labData = {
   description: 'Gedung A',
   latitude: -7,
   longitude: 110,
-  radiusMeters: 50,
+  aslabUid: 'aslab-a',
   status: 'active',
   assistantUid: 'assistant-a',
 };

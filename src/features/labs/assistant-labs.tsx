@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { AuthButton, AuthError, AuthField } from '@/components/auth-screen';
+import { useLive } from '@/features/participation/data';
+import { PRACTICUM_POLICY_PATH, type PracticumPolicy } from '@/lib/practicum-policy';
 import { Card, Confirm, Feedback, Page, styles } from '@/features/participation/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { mutate, mutationError, newRequestId } from '@/lib/mutations';
@@ -19,6 +21,10 @@ type Draft = {
 export default function AssistantLabs() {
   const { user, role } = useAuth();
   const labs = useLabs();
+  const policy = useLive<PracticumPolicy>(user?.uid ?? '', {
+    kind: 'doc',
+    path: PRACTICUM_POLICY_PATH,
+  });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [picking, setPicking] = useState(false);
   const [archive, setArchive] = useState<Lab | null>(null);
@@ -32,9 +38,7 @@ export default function AssistantLabs() {
       requestId: newRequestId(),
       name: lab?.name ?? '',
       description: lab?.description ?? '',
-      location: lab
-        ? { latitude: lab.latitude, longitude: lab.longitude, radiusMeters: lab.radiusMeters }
-        : null,
+      location: lab ? { latitude: lab.latitude, longitude: lab.longitude } : null,
     });
   }
   async function save() {
@@ -47,8 +51,7 @@ export default function AssistantLabs() {
         await mutate('archiveLab', { labId: archive.id });
         setArchive(null);
       } else if (draft) {
-        if (!draft.location)
-          throw new Error('Pilih titik dan radius laboratorium terlebih dahulu.');
+        if (!draft.location) throw new Error('Pilih titik laboratorium terlebih dahulu.');
         await mutate(draft.id ? 'updateLab' : 'createLab', {
           labId: draft.id,
           requestId: draft.requestId,
@@ -65,14 +68,14 @@ export default function AssistantLabs() {
       setBusy(false);
     }
   }
-  if (role !== 'asisten')
+  if (role !== 'aslab')
     return (
       <Page detail title="Kelola laboratorium">
-        <Card title="Halaman ini khusus asisten." />
+        <Card title="Halaman ini khusus Aslab." />
       </Page>
     );
   return (
-    <Page detail title="Laboratorium" subtitle="Tentukan titik dan area presensi di peta.">
+    <Page tabScreen title="Laboratorium" subtitle="Tentukan titik dan area presensi di peta.">
       <AuthButton title="Tambah laboratorium" onPress={() => edit()} />
       <Feedback {...labs} retry={labs.retry} />
       {!labs.loading && !labs.error && !labs.items.length ? (
@@ -82,9 +85,9 @@ export default function AssistantLabs() {
         <Card key={lab.id} title={lab.name}>
           {lab.description ? <Text style={styles.text}>{lab.description}</Text> : null}
           <Text style={styles.muted}>
-            {lab.latitude.toFixed(6)}, {lab.longitude.toFixed(6)} · radius {lab.radiusMeters} m
+            {lab.latitude.toFixed(6)}, {lab.longitude.toFixed(6)}
           </Text>
-          {lab.assistantUid === user?.uid ? (
+          {lab.aslabUid === user?.uid ? (
             <View style={{ gap: 8 }}>
               <AuthButton
                 title="Ubah lokasi dan informasi"
@@ -101,9 +104,7 @@ export default function AssistantLabs() {
               />
             </View>
           ) : (
-            <Text style={styles.muted}>
-              Dikelola asisten lain; tersedia untuk penjadwalan sesi.
-            </Text>
+            <Text style={styles.muted}>Dikelola Aslab lain; tersedia untuk penjadwalan sesi.</Text>
           )}
         </Card>
       ))}
@@ -131,7 +132,7 @@ export default function AssistantLabs() {
           />
           <Text style={styles.muted}>
             {draft.location
-              ? `${draft.location.latitude.toFixed(6)}, ${draft.location.longitude.toFixed(6)} · ${draft.location.radiusMeters} m`
+              ? `${draft.location.latitude.toFixed(6)}, ${draft.location.longitude.toFixed(6)}`
               : 'Belum memilih lokasi.'}
           </Text>
           <AuthButton
@@ -147,6 +148,7 @@ export default function AssistantLabs() {
       {draft && picking ? (
         <LabLocationPicker
           value={draft.location}
+          radiusMeters={policy.data?.radiusMeters}
           onCancel={() => setPicking(false)}
           onConfirm={(location) => {
             setDraft({ ...draft, location });

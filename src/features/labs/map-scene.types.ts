@@ -6,6 +6,7 @@ export type MapSceneProps = {
   centerPicker?: boolean;
   onMovingChange?: (moving: boolean) => void;
   onTouchChange?: (touching: boolean) => void;
+  radiusMeters?: number;
   selectedLabId?: string | null;
   onSelectLab?: (labId: string) => void;
   userLocation?: Coordinates | null;

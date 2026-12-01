@@ -52,23 +52,13 @@ export async function sendExpoPushNotifications(messages: ExpoPushMessage[]): Pr
 /**
  * Mengambil seluruh push token aktif milik praktikan yang terdaftar pada kelas tertentu.
  */
-async function getActiveStudentPushTokens(
-  classId: string,
-  assistantUid?: unknown,
-): Promise<string[]> {
+async function getActiveStudentPushTokens(classId: string): Promise<string[]> {
   try {
-    const { auth, db } = await import('@/lib/firebase');
-    const { collection, getDocs, query, where, doc, getDoc } = await import(
-      '@react-native-firebase/firestore'
-    );
+    const { db } = await import('@/lib/firebase');
+    const { collection, getDocs, query, where, doc, getDoc } =
+      await import('@react-native-firebase/firestore');
 
-    const ownerUid = typeof assistantUid === 'string' ? assistantUid : auth?.currentUser?.uid;
-    // Wajib menyertakan filter assistantUid agar query lolos aturan keamanan enrollments di firestore.rules.
-    const filters = [
-      ...(ownerUid ? [where('assistantUid', '==', ownerUid)] : []),
-      where('classId', '==', classId),
-      where('status', '==', 'active'),
-    ];
+    const filters = [where('classId', '==', classId), where('status', '==', 'active')];
 
     const enrollmentsSnap = await getDocs(query(collection(db, 'enrollments'), ...filters));
 
@@ -117,24 +107,19 @@ export async function notifySessionOpened(params: {
 }): Promise<void> {
   const { classId, sessionId } = params;
   try {
-    const { auth, db } = await import('@/lib/firebase');
+    const { db } = await import('@/lib/firebase');
     const { doc, getDoc } = await import('@react-native-firebase/firestore');
-
-    // Baca sesi dan kelas secara paralel; gunakan currentUser.uid untuk filter
-    // enrollments agar query lolos security rules tanpa baca classData dulu.
-    const assistantUid = auth?.currentUser?.uid;
-    if (!assistantUid) return;
 
     const [classSnap, sessionSnap] = await Promise.all([
       getDoc(doc(db, 'classes', classId)),
-      getDoc(doc(db, 'classes', classId, 'sessions', sessionId)),
+      getDoc(doc(db, 'sessions', sessionId)),
     ]);
 
     const classData = classSnap.data();
     const sessionData = sessionSnap.data();
-    if (!classData || !sessionData) return;
+    if (!classData || sessionData?.classId !== classId) return;
 
-    const tokens = await getActiveStudentPushTokens(classId, assistantUid);
+    const tokens = await getActiveStudentPushTokens(classId);
     if (tokens.length === 0) return;
 
     const moduleTitle = sessionData.moduleTitle ?? 'Praktikum';
@@ -174,20 +159,19 @@ export async function notifySessionUpdated(params: {
 }): Promise<void> {
   const { classId, sessionId, action } = params;
   try {
-    const { auth, db } = await import('@/lib/firebase');
+    const { db } = await import('@/lib/firebase');
     const { doc, getDoc } = await import('@react-native-firebase/firestore');
 
     const [classSnap, sessionSnap] = await Promise.all([
       getDoc(doc(db, 'classes', classId)),
-      getDoc(doc(db, 'classes', classId, 'sessions', sessionId)),
+      getDoc(doc(db, 'sessions', sessionId)),
     ]);
 
     const classData = classSnap.data();
     const sessionData = sessionSnap.data();
-    if (!classData || !sessionData) return;
+    if (!classData || sessionData?.classId !== classId) return;
 
-    const assistantUid = classData.assistantUid ?? auth?.currentUser?.uid;
-    const tokens = await getActiveStudentPushTokens(classId, assistantUid);
+    const tokens = await getActiveStudentPushTokens(classId);
     if (tokens.length === 0) return;
 
     const moduleTitle = sessionData.moduleTitle ?? 'Praktikum';

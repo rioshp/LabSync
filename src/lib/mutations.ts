@@ -10,7 +10,7 @@ import {
 } from './notification-triggers';
 import { decidePermit, recordParticipation } from './participation';
 import { getReviewAccess, submitReview } from './reviews';
-import { changeEnrollment, lookupStudent, lookupStudentsByName } from './roster';
+import { changeEnrollment, lookupStudent } from './roster';
 import { changeSession } from './sessions';
 
 type Fields = Record<string, unknown>;
@@ -28,7 +28,6 @@ const actions = {
   closeSession: (fields: Fields) => changeSession('closeSession', fields),
   cancelSession: (fields: Fields) => changeSession('cancelSession', fields),
   lookupStudent,
-  lookupStudentsByName,
   addStudent: (fields: Fields) => changeEnrollment('addStudent', fields),
   removeStudent: (fields: Fields) => changeEnrollment('removeStudent', fields),
   checkIn: (fields: Fields) => recordParticipation('checkIn', fields),

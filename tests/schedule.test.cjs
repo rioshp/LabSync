@@ -53,6 +53,7 @@ const classData = (overrides = {}) => ({
 });
 
 const sessionData = (overrides = {}) => ({
+  classId: 'class-a',
   assistantUid: 'assistant-a',
   moduleTitle: 'Modul 1',
   room: 'Lab 1',
@@ -95,6 +96,15 @@ function isQuery(listener) {
 function collectionPath(listener) {
   return listener.target.target?.path ?? '';
 }
+function isClassSessions(listener, classId) {
+  return (
+    collectionPath(listener) === 'sessions' &&
+    listener.target.constraints.some(
+      (filter) =>
+        filter.field === 'classId' && filter.operator === '==' && filter.value === classId,
+    )
+  );
+}
 function docPath(listener) {
   return listener.target.path ?? '';
 }
@@ -122,7 +132,7 @@ async function subscribe(role, uid = 'account-a', cancelImmediately = false) {
   };
 }
 
-test('nested session parser accepts v2 statuses and rejects malformed data', () => {
+test('root session parser accepts session statuses and rejects malformed data', () => {
   const { parseAcademicSession } = setup();
   const classInfo = {
     id: 'class-a',
@@ -146,28 +156,30 @@ test('nested session parser accepts v2 statuses and rejects malformed data', () 
     { startsAt: null },
     { endsAt: new Timestamp(Date.parse('2026-11-15T00:00:00.000Z')) },
     { status: 'DIBUKA' },
+    { classId: 'different-class' },
   ]) {
     assert.throws(() => parseAcademicSession('session-a', sessionData(invalid), classInfo));
   }
 });
 
-test('assistant reads only their classes and receives sorted nested session updates', async () => {
+test('assistant reads only their classes and receives sorted root session updates', async () => {
   const s = await subscribe('asisten', 'assistant-a');
   const classQuery = s.listeners[0];
   assert.equal(collectionPath(classQuery), 'classes');
   assert.deepEqual(classQuery.target.constraints, [
-    { kind: 'where', field: 'assistantUid', operator: '==', value: 'assistant-a' },
+    { kind: 'where', field: 'asprakUids', operator: 'array-contains', value: 'assistant-a' },
   ]);
 
   emit(classQuery, [['class-a', classData()]]);
   assert.ok(s.listeners.every(isQuery), 'advisor class query supplies its own documents');
   const sessionQuery = findListener(
     s.listeners,
-    (listener) => isQuery(listener) && collectionPath(listener) === 'classes/class-a/sessions',
+    (listener) => isQuery(listener) && isClassSessions(listener, 'class-a'),
   );
   assert.deepEqual(
-    sessionQuery.target.constraints.slice(0, 2).map(({ field, operator }) => ({ field, operator })),
+    sessionQuery.target.constraints.slice(0, 3).map(({ field, operator }) => ({ field, operator })),
     [
+      { field: 'classId', operator: '==' },
       { field: 'startsAt', operator: '>=' },
       { field: 'startsAt', operator: '<=' },
     ],
@@ -226,13 +238,13 @@ test('student schedule combines only active enrolled classes and updates in real
   emitDocument(classB, 'class-b', classData({ name: 'IF-3B' }));
   const sessionsA = findListener(
     s.listeners,
-    (listener) => isQuery(listener) && collectionPath(listener) === 'classes/class-a/sessions',
+    (listener) => isQuery(listener) && isClassSessions(listener, 'class-a'),
   );
   const sessionsB = findListener(
     s.listeners,
-    (listener) => isQuery(listener) && collectionPath(listener) === 'classes/class-b/sessions',
+    (listener) => isQuery(listener) && isClassSessions(listener, 'class-b'),
   );
-  emit(sessionsB, [['session-b', sessionData()]], true);
+  emit(sessionsB, [['session-b', sessionData({ classId: 'class-b' })]], true);
   assert.equal(s.latest.loading, true);
   emit(sessionsA, [
     ['session-a', sessionData({ startsAt: new Timestamp(Date.parse('2026-11-15T00:00:00Z')) })],
@@ -251,7 +263,7 @@ test('archived classes stop contributing to the live schedule', async () => {
   emit(s.listeners[0], [['class-a', classData()]]);
   const sessions = findListener(
     s.listeners,
-    (listener) => isQuery(listener) && collectionPath(listener) === 'classes/class-a/sessions',
+    (listener) => isQuery(listener) && isClassSessions(listener, 'class-a'),
   );
   emit(sessions, [['session-a', sessionData()]]);
   assert.equal(s.latest.sessions.length, 1);
@@ -267,10 +279,7 @@ test('archived classes stop contributing to the live schedule', async () => {
 test('updates to session counts do not restart the session listener', async () => {
   const s = await subscribe('asisten', 'assistant-a');
   emit(s.listeners[0], [['class-a', classData()]], true);
-  const sessions = findListener(
-    s.listeners,
-    (listener) => collectionPath(listener) === 'classes/class-a/sessions',
-  );
+  const sessions = findListener(s.listeners, (listener) => isClassSessions(listener, 'class-a'));
   emit(sessions, [['session-a', sessionData()]]);
   const listenerCount = s.listeners.length;
 
@@ -289,7 +298,7 @@ test('removed enrollment unsubscribes the class and ignores its late cached sess
   emitDocument(classDoc, 'class-a', classData());
   const sessions = findListener(
     s.listeners,
-    (listener) => isQuery(listener) && collectionPath(listener) === 'classes/class-a/sessions',
+    (listener) => isQuery(listener) && isClassSessions(listener, 'class-a'),
   );
   emit(sessions, [['session-a', sessionData()]]);
   assert.equal(s.latest.sessions.length, 1);
@@ -310,7 +319,7 @@ test('subscription errors stop all listeners and prevent stale results from retu
   emitDocument(classDoc, 'class-a', classData());
   const sessionQuery = findListener(
     s.listeners,
-    (listener) => isQuery(listener) && collectionPath(listener) === 'classes/class-a/sessions',
+    (listener) => isQuery(listener) && isClassSessions(listener, 'class-a'),
   );
   const denied = { code: 'firestore/permission-denied' };
   sessionQuery.error(denied);
@@ -365,7 +374,6 @@ test('session review summary watches only the selected session owned by the assi
   const { listeners, subscribeSessionReviewSummary } = setup();
   const summaries = [];
   const stop = subscribeSessionReviewSummary(
-    'assistant-a',
     'class-a',
     'session-a',
     (value) => summaries.push(value),
@@ -376,7 +384,6 @@ test('session review summary watches only the selected session owned by the assi
   assert.deepEqual(
     listener.target.constraints.map(({ field, operator, value }) => [field, operator, value]),
     [
-      ['assistantUid', '==', 'assistant-a'],
       ['classId', '==', 'class-a'],
       ['__name__', '==', 'session-a'],
     ],
@@ -403,11 +410,10 @@ test('session detail watches one session and uses the class already loaded by th
   await new Promise(setImmediate);
   assert.equal(listeners.length, 1);
   const [listener] = listeners;
-  assert.equal(collectionPath(listener), 'classes/class-a/sessions');
-  assert.deepEqual(listener.target.constraints, [
-    { kind: 'where', field: '__name__', operator: '==', value: 'session-a' },
-  ]);
-  emit(listener, [['session-a', sessionData({ status: 'closed' })]]);
+  assert.equal(docPath(listener), 'sessions/session-a');
+  emitDocument(listener, 'session-a', sessionData({ classId: 'other' }));
+  assert.equal(value, null);
+  emitDocument(listener, 'session-a', sessionData({ status: 'closed' }));
   assert.equal(value.className, 'IF-3A');
   assert.equal(value.status, 'closed');
   stop();

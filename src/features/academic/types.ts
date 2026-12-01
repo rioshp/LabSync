@@ -8,6 +8,8 @@ export type AcademicClass = {
   timeZone: string;
   status: 'active' | 'archived';
   unfinishedSessionCount: number;
+  labId?: string;
+  labName?: string;
 };
 
 export type Enrollment = {

@@ -9,6 +9,7 @@ export async function completeProfile(name: string, studentNumber: string) {
   const nim = readNim(studentNumber);
   const { db, user } = await firestoreSession();
   await getIdToken(user, true);
+  const email = user.email?.toLowerCase();
 
   const profileRef = doc(db, 'users', user.uid);
   const keyRef = doc(db, 'studentKeys', nim);
@@ -30,6 +31,7 @@ export async function completeProfile(name: string, studentNumber: string) {
         role: 'praktikan',
         accountStatus: 'active',
         nim,
+        ...(email ? { email } : {}),
         createdAt: timestamp,
         updatedAt: timestamp,
       });
@@ -47,6 +49,7 @@ export async function updateAccountProfile(name: string, studentNumber: string) 
   const displayName = readText(name, 'Nama lengkap', 1, 100);
   const { db, user } = await firestoreSession();
   const profileRef = doc(db, 'users', user.uid);
+  const email = user.email?.toLowerCase();
 
   try {
     await runTransaction(db, async (transaction) => {
@@ -55,7 +58,8 @@ export async function updateAccountProfile(name: string, studentNumber: string) 
         throw new Error('Profil aktif tidak ditemukan.');
       }
       const nim = profile.role === 'praktikan' ? readNim(studentNumber) : null;
-      if (profile.displayName === displayName && profile.nim === nim) return;
+      const syncEmail = !!email && profile.email !== email;
+      if (profile.displayName === displayName && profile.nim === nim && !syncEmail) return;
 
       const timestamp = serverTimestamp();
       if (nim && nim !== profile.nim) {
@@ -65,7 +69,12 @@ export async function updateAccountProfile(name: string, studentNumber: string) 
         });
         transaction.delete(doc(db, 'studentKeys', profile.nim));
       }
-      transaction.update(profileRef, { displayName, nim, updatedAt: timestamp });
+      transaction.update(profileRef, {
+        displayName,
+        nim,
+        ...(syncEmail ? { email } : {}),
+        updatedAt: timestamp,
+      });
     });
   } catch (error) {
     if (firebaseErrorCode(error) === 'permission-denied') {

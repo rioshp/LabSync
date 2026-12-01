@@ -45,6 +45,9 @@ function TabIcon({
 }
 
 const TAB_LABELS: Record<string, string> = {
+  'aslab/dashboard': 'Dashboard',
+  'aslab/lab': 'Lab & Kelas',
+  'praktikan/tagihan': 'Tagihan',
   jadwal: 'Jadwal',
   peta: 'Peta',
   'asisten/praktikum': 'Praktikum',
@@ -52,6 +55,14 @@ const TAB_LABELS: Record<string, string> = {
   'praktikan/kelas': 'Kelas',
   profil: 'Profil',
 };
+
+function isVisibleTab(name: string, role: ReturnType<typeof useAuth>['role']) {
+  if (name === 'jadwal') return role === 'asisten' || role === 'praktikan';
+  if (name.startsWith('aslab/')) return role === 'aslab';
+  if (name.startsWith('asisten/')) return role === 'asisten';
+  if (name.startsWith('praktikan/')) return role === 'praktikan';
+  return name === 'peta' || name === 'profil';
+}
 
 type CustomTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
@@ -61,7 +72,8 @@ function FloatingPillTabBar({
   emitter,
   navigateToTab,
   insets,
-}: CustomTabBarProps) {
+  role,
+}: CustomTabBarProps & { role: ReturnType<typeof useAuth>['role'] }) {
   return (
     <View
       pointerEvents="box-none"
@@ -69,6 +81,8 @@ function FloatingPillTabBar({
     >
       <View style={styles.tabBarCapsule}>
         {state.routes.map((route, index) => {
+          // SDK 58 keeps protected routes registered even when their guard is false.
+          if (!isVisibleTab(route.name, role)) return null;
           const { options } = descriptors[route.key];
           const isFocused = state.index === index;
           const label =
@@ -138,7 +152,7 @@ export default function AppTabs() {
       <StatusBar style={isProfile ? 'light' : 'dark'} />
       <Tabs
         backBehavior="history"
-        tabBar={(props) => <FloatingPillTabBar {...props} />}
+        tabBar={(props) => <FloatingPillTabBar {...props} role={role} />}
         screenOptions={{
           headerStyle: { backgroundColor: BrandColors.pageBackground },
           headerTintColor: BrandColors.ink,
@@ -147,19 +161,45 @@ export default function AppTabs() {
           headerRight: () => <LogoutButton />,
         }}
       >
-        <Tabs.Screen
-          name="jadwal"
-          options={{
-            title: role === 'asisten' ? 'Jadwal' : 'Jadwal Saya',
-            headerBackground: () => <HeaderBackdrop variant="waves" />,
-            headerTitle: () => (
-              <HeaderTitle title={role === 'asisten' ? 'Jadwal praktikum' : 'Jadwal saya'} />
-            ),
-            tabBarIcon: ({ color, size }) => (
-              <TabIcon ios="calendar" android="calendar_today" color={color} size={size} />
-            ),
-          }}
-        />
+        <Tabs.Protected guard={role === 'aslab'}>
+          <Tabs.Screen
+            name="aslab/dashboard"
+            options={{
+              title: 'Dashboard',
+              headerBackground: () => <HeaderBackdrop variant="waves" />,
+              headerTitle: () => <HeaderTitle title="Dashboard Aslab" />,
+              tabBarIcon: ({ color, size }) => (
+                <TabIcon ios="chart.bar" android="bar_chart" color={color} size={size} />
+              ),
+            }}
+          />
+          <Tabs.Screen
+            name="aslab/lab"
+            options={{
+              title: 'Lab & Kelas',
+              headerBackground: () => <HeaderBackdrop variant="topo" />,
+              headerTitle: () => <HeaderTitle title="Lab & Kelas" />,
+              tabBarIcon: ({ color, size }) => (
+                <TabIcon ios="square.grid.2x2" android="grid_view" color={color} size={size} />
+              ),
+            }}
+          />
+        </Tabs.Protected>
+        <Tabs.Protected guard={role === 'asisten' || role === 'praktikan'}>
+          <Tabs.Screen
+            name="jadwal"
+            options={{
+              title: role === 'asisten' ? 'Jadwal' : 'Jadwal Saya',
+              headerBackground: () => <HeaderBackdrop variant="waves" />,
+              headerTitle: () => (
+                <HeaderTitle title={role === 'asisten' ? 'Jadwal praktikum' : 'Jadwal saya'} />
+              ),
+              tabBarIcon: ({ color, size }) => (
+                <TabIcon ios="calendar" android="calendar_today" color={color} size={size} />
+              ),
+            }}
+          />
+        </Tabs.Protected>
         <Tabs.Screen
           name="peta"
           options={{
@@ -203,6 +243,16 @@ export default function AppTabs() {
               headerTitle: () => <HeaderTitle title="Kelas saya" />,
               tabBarIcon: ({ color, size }) => (
                 <TabIcon ios="square.grid.2x2" android="grid_view" color={color} size={size} />
+              ),
+            }}
+          />
+          <Tabs.Screen
+            name="praktikan/tagihan"
+            options={{
+              title: 'Tagihan',
+              headerTitle: () => <HeaderTitle title="Tagihan praktikum" />,
+              tabBarIcon: ({ color, size }) => (
+                <TabIcon ios="creditcard" android="credit_card" color={color} size={size} />
               ),
             }}
           />

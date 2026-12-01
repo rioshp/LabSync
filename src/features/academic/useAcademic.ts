@@ -125,7 +125,7 @@ export function useClassRoster(uid: string | undefined, classId: string | null) 
   const key = uid && classId ? `${uid}:${classId}` : '';
   const subscribe = useCallback<Subscribe<Enrollment[]>>(
     (onChange, onError) =>
-      uid && classId ? subscribeClassRoster(uid, classId, onChange, onError) : () => {},
+      uid && classId ? subscribeClassRoster(classId, onChange, onError) : () => {},
     [uid, classId],
   );
   return useLive(key, subscribe, EMPTY_ARRAY);
@@ -161,12 +161,18 @@ export function useAssistantSession(classId: string | null, sessionId: string | 
   return session;
 }
 
-export function useSessionAttendance(uid: string | undefined, sessionId: string | null) {
-  const key = uid && sessionId ? `${uid}:${sessionId}` : '';
+export function useSessionAttendance(
+  uid: string | undefined,
+  classId: string | null,
+  sessionId: string | null,
+) {
+  const key = uid && classId && sessionId ? `${uid}:${classId}:${sessionId}` : '';
   const subscribe = useCallback<Subscribe<AttendanceRecord[]>>(
     (onChange, onError) =>
-      uid && sessionId ? subscribeSessionAttendance(uid, sessionId, onChange, onError) : () => {},
-    [uid, sessionId],
+      uid && classId && sessionId
+        ? subscribeSessionAttendance(classId, sessionId, onChange, onError)
+        : () => {},
+    [uid, classId, sessionId],
   );
   return useLive(key, subscribe, EMPTY_ARRAY);
 }
@@ -180,7 +186,7 @@ export function useSessionReviewSummary(
   const subscribe = useCallback<Subscribe<ReviewSummary>>(
     (onChange, onError) =>
       uid && classId && sessionId
-        ? subscribeSessionReviewSummary(uid, classId, sessionId, onChange, onError)
+        ? subscribeSessionReviewSummary(classId, sessionId, onChange, onError)
         : () => {},
     [uid, classId, sessionId],
   );

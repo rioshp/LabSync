@@ -7,6 +7,7 @@ import {
   orderBy,
   query,
   where,
+  type DocumentSnapshot,
   type QueryConstraint,
   type QuerySnapshot,
 } from '@react-native-firebase/firestore';
@@ -62,6 +63,8 @@ export function parseAcademicClass(id: string, data: Record<string, unknown>): A
     timeZone,
     status,
     unfinishedSessionCount: numberField(data, 'unfinishedSessionCount'),
+    ...(typeof data.labId === 'string' ? { labId: data.labId } : {}),
+    ...(typeof data.labName === 'string' ? { labName: data.labName } : {}),
   };
 }
 
@@ -70,6 +73,7 @@ export function parseAcademicSession(
   data: Record<string, unknown>,
   classInfo: Pick<AcademicClass, 'id' | 'name' | 'timeZone'>,
 ): AcademicSession {
+  if (data.classId !== classInfo.id) throw new Error('Data sesi tidak cocok dengan kelas.');
   const status = data.status;
   if (
     status !== 'scheduled' &&
@@ -148,7 +152,11 @@ function parseReviewSummary(id: string, data?: Record<string, unknown>): ReviewS
   };
 }
 
-/** Watches classes and their nested sessions for the signed-in role. */
+function assistantClassFilter(uid: string) {
+  return where('asprakUids', 'array-contains', uid);
+}
+
+/** Watches root sessions for the classes accessible to the signed-in account. */
 export function subscribeSchedule(
   uid: string,
   role: Role,
@@ -235,7 +243,8 @@ export function subscribeSchedule(
         entry.ready = false;
         entry.stopSessions = onSnapshot(
           query(
-            collection(db, 'classes', classId, 'sessions'),
+            collection(db, 'sessions'),
+            where('classId', '==', classId),
             where('startsAt', '>=', scheduleStart),
             where('startsAt', '<=', scheduleEnd),
             orderBy('startsAt', 'asc'),
@@ -311,7 +320,7 @@ export function subscribeSchedule(
       onChange({ sessions: [], loading: true });
       if (role === 'asisten') {
         rootStop = onSnapshot(
-          query(collection(db, 'classes'), where('assistantUid', '==', uid)),
+          query(collection(db, 'classes'), assistantClassFilter(uid)),
           (snapshot) => {
             if (!active) return;
             try {
@@ -325,7 +334,7 @@ export function subscribeSchedule(
           },
           fail,
         );
-      } else {
+      } else if (role === 'praktikan') {
         rootStop = onSnapshot(
           query(
             collection(db, 'enrollments'),
@@ -341,6 +350,8 @@ export function subscribeSchedule(
           },
           fail,
         );
+      } else {
+        onChange({ sessions: [], loading: false });
       }
     } catch (error) {
       fail(error);
@@ -351,12 +362,14 @@ export function subscribeSchedule(
   return stop;
 }
 
-/** Share the attach, error, and cleanup behavior for independent Firestore queries. */
-function watchQuery<T>(
-  path: string,
-  constraints: QueryConstraint[],
-  select: (snapshot: QuerySnapshot) => T,
-  onChange: Change<T>,
+function watch<TSnapshot, TResult>(
+  subscribe: (
+    db: Awaited<typeof import('@/lib/firebase')>['db'],
+    callback: (snapshot: TSnapshot) => void,
+    error: (error: unknown) => void,
+  ) => Stop,
+  select: (snapshot: TSnapshot) => TResult,
+  onChange: Change<TResult>,
   onError: (error: unknown) => void,
 ): Stop {
   let active = true;
@@ -369,8 +382,8 @@ function watchQuery<T>(
   void import('@/lib/firebase')
     .then(({ db }) => {
       if (!active) return;
-      unsubscribe = onSnapshot(
-        query(collection(db, path), ...constraints),
+      unsubscribe = subscribe(
+        db,
         (snapshot) => {
           if (!active) return;
           try {
@@ -390,15 +403,30 @@ function watchQuery<T>(
   };
 }
 
+function watchQuery<T>(
+  path: string,
+  constraints: QueryConstraint[],
+  select: (snapshot: QuerySnapshot) => T,
+  onChange: Change<T>,
+  onError: (error: unknown) => void,
+): Stop {
+  return watch(
+    (db, next, error) => onSnapshot(query(collection(db, path), ...constraints), next, error),
+    select,
+    onChange,
+    onError,
+  );
+}
+
 export function subscribeAssistantClasses(
   uid: string,
   onChange: Change<AcademicClass[]>,
   onError: (error: unknown) => void,
 ): Stop {
-  return watchQuery(
-    'classes',
-    [where('assistantUid', '==', uid)],
-    (snapshot) =>
+  return watch(
+    (db, next, error) =>
+      onSnapshot(query(collection(db, 'classes'), assistantClassFilter(uid)), next, error),
+    (snapshot: QuerySnapshot) =>
       snapshot.docs
         .map((item) => parseAcademicClass(item.id, item.data()))
         .sort((a, b) => a.name.localeCompare(b.name)),
@@ -408,18 +436,13 @@ export function subscribeAssistantClasses(
 }
 
 export function subscribeClassRoster(
-  uid: string,
   classId: string,
   onChange: Change<Enrollment[]>,
   onError: (error: unknown) => void,
 ): Stop {
   return watchQuery(
     'enrollments',
-    [
-      where('assistantUid', '==', uid),
-      where('classId', '==', classId),
-      where('status', '==', 'active'),
-    ],
+    [where('classId', '==', classId), where('status', '==', 'active')],
     (snapshot) =>
       snapshot.docs
         .map((item) => parseEnrollment(item.id, item.data()))
@@ -435,8 +458,8 @@ export function subscribeClassSessions(
   onError: (error: unknown) => void,
 ): Stop {
   return watchQuery(
-    'classes/' + classInfo.id + '/sessions',
-    [orderBy('startsAt', 'asc')],
+    'sessions',
+    [where('classId', '==', classInfo.id), orderBy('startsAt', 'asc')],
     (snapshot) =>
       snapshot.docs.map((item) => parseAcademicSession(item.id, item.data(), classInfo)),
     onChange,
@@ -450,17 +473,21 @@ export function subscribeAssistantSession(
   onChange: Change<AcademicSession | null>,
   onError: (error: unknown) => void,
 ): Stop {
-  return watchQuery(
-    'classes/' + classInfo.id + '/sessions',
-    [where(documentId(), '==', sessionId)],
-    ({ docs }) => (docs[0] ? parseAcademicSession(docs[0].id, docs[0].data(), classInfo) : null),
+  return watch(
+    (db, next, error) => onSnapshot(doc(db, 'sessions', sessionId), next, error),
+    (snapshot: DocumentSnapshot) => {
+      const data = snapshot.data();
+      return data?.classId === classInfo.id
+        ? parseAcademicSession(snapshot.id, data, classInfo)
+        : null;
+    },
     onChange,
     onError,
   );
 }
 
 export function subscribeSessionAttendance(
-  uid: string,
+  classId: string,
   sessionId: string,
   onChange: Change<AttendanceRecord[]>,
   onError: (error: unknown) => void,
@@ -468,7 +495,7 @@ export function subscribeSessionAttendance(
   return watchQuery(
     'attendances',
     [
-      where('assistantUid', '==', uid),
+      where('classId', '==', classId),
       where('sessionId', '==', sessionId),
       orderBy('checkedInAt', 'desc'),
     ],
@@ -479,7 +506,6 @@ export function subscribeSessionAttendance(
 }
 
 export function subscribeSessionReviewSummary(
-  uid: string,
   classId: string,
   sessionId: string,
   onChange: Change<ReviewSummary>,
@@ -487,11 +513,7 @@ export function subscribeSessionReviewSummary(
 ): Stop {
   return watchQuery(
     'reviewSummaries',
-    [
-      where('assistantUid', '==', uid),
-      where('classId', '==', classId),
-      where(documentId(), '==', sessionId),
-    ],
+    [where('classId', '==', classId), where(documentId(), '==', sessionId)],
     (snapshot) => parseReviewSummary(sessionId, snapshot.docs[0]?.data()),
     onChange,
     onError,

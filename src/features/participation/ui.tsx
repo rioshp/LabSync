@@ -14,12 +14,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AuthButton, AuthError } from '@/components/auth-screen';
-import {
-  BottomSheetModal,
-  ConcentricArcOverlay,
-  ScreenBackdrop,
-} from '@/components/labsync-brand';
+import { BottomSheetModal, ConcentricArcOverlay, ScreenBackdrop } from '@/components/labsync-brand';
 import { BrandColors } from '@/constants/theme';
+import { useAuth } from '@/hooks/useAuth';
 
 const ARROW_BACK = require('../../../assets/images/arrow-back.svg');
 
@@ -47,6 +44,7 @@ export function Page({
   children?: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
+  const { role } = useAuth();
   const resolvedBackdrop = backdrop ?? (clean ? 'blobs' : 'waves');
   return (
     <KeyboardAvoidingView
@@ -74,7 +72,7 @@ export function Page({
               accessibilityLabel="Kembali"
               onPress={() => {
                 if (router.canGoBack()) router.back();
-                else router.replace('/jadwal');
+                else router.replace(role === 'aslab' ? '/aslab/dashboard' : '/jadwal');
               }}
               style={({ pressed }) => [styles.back, pressed && styles.pressed]}
             >
@@ -124,7 +122,9 @@ export function Feedback({
 }) {
   return (
     <>
-      {loading ? <ActivityIndicator accessibilityLabel="Memuat data" color={BrandColors.ink} /> : null}
+      {loading ? (
+        <ActivityIndicator accessibilityLabel="Memuat data" color={BrandColors.ink} />
+      ) : null}
       {offline ? (
         <View style={styles.offlineBanner}>
           <Text style={styles.offlineText}>

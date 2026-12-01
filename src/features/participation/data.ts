@@ -14,6 +14,7 @@ import type { AcademicSessionStatus } from '@/features/academic/types';
 import { firebaseErrorCode } from '@/lib/firebase-error';
 
 export type Session = {
+  classId: string;
   assistantUid: string;
   moduleTitle: string;
   room: string;
@@ -69,6 +70,7 @@ type Source = {
   filters?: Filter[];
   order?: string;
   pageSize?: number;
+  classIds?: string[];
 };
 const initial = { data: null, loading: true, error: null, offline: false };
 
@@ -86,7 +88,7 @@ export function useLive<T>(scope: string, source: Source | null, attempt = 0): L
     const spec: Source = JSON.parse(encoded);
     let active = true;
     let confirmed = false;
-    let stop = () => {};
+    const stops: (() => void)[] = [];
     function update(data: T | null, offline: boolean, error: string | null = null) {
       if (active) setState({ key, value: { data, offline, error, loading: false } });
     }
@@ -99,6 +101,8 @@ export function useLive<T>(scope: string, source: Source | null, attempt = 0): L
           ? 'Kamu tidak memiliki akses ke data ini.'
           : 'Data gagal dimuat. Periksa koneksi dan coba lagi.',
       );
+      active = false;
+      for (const stop of stops) stop();
     }
 
     void import('@/lib/firebase')
@@ -106,19 +110,21 @@ export function useLive<T>(scope: string, source: Source | null, attempt = 0): L
         if (!active) return;
         const meta = { includeMetadataChanges: true };
         if (spec.kind === 'doc') {
-          stop = onSnapshot(
-            doc(db, spec.path),
-            meta,
-            (snapshot) => {
-              confirmed ||= !snapshot.metadata.fromCache;
-              if (!confirmed) return;
-              const data = snapshot.data();
-              update(
-                data ? ({ ...data, id: snapshot.id } as T) : null,
-                snapshot.metadata.fromCache,
-              );
-            },
-            onError,
+          stops.push(
+            onSnapshot(
+              doc(db, spec.path),
+              meta,
+              (snapshot) => {
+                confirmed ||= !snapshot.metadata.fromCache;
+                if (!confirmed) return;
+                const data = snapshot.data();
+                update(
+                  data ? ({ ...data, id: snapshot.id } as T) : null,
+                  snapshot.metadata.fromCache,
+                );
+              },
+              onError,
+            ),
           );
           return;
         }
@@ -128,19 +134,47 @@ export function useLive<T>(scope: string, source: Source | null, attempt = 0): L
           ...(spec.order ? [orderBy(spec.order, 'desc')] : []),
           ...(spec.pageSize ? [limit(spec.pageSize)] : []),
         ];
-        stop = onSnapshot(
-          query(collection(db, spec.path), ...options),
-          meta,
-          (snapshot) => {
-            confirmed ||= !snapshot.metadata.fromCache;
-            if (!confirmed) return;
-            update(
-              snapshot.docs.map((item) => ({ ...item.data(), id: item.id })) as T,
-              snapshot.metadata.fromCache,
-            );
-          },
-          onError,
-        );
+        const groups = spec.classIds ?? [null];
+        const results = new Map<
+          string | null,
+          { rows: Record<string, unknown>[]; offline: boolean }
+        >();
+        if (!groups.length) {
+          confirmed = true;
+          update([] as T, false);
+          return;
+        }
+        for (const classId of groups) {
+          const constraints = classId ? [where('classId', '==', classId), ...options] : options;
+          stops.push(
+            onSnapshot(
+              query(collection(db, spec.path), ...constraints),
+              meta,
+              (snapshot) => {
+                if (!active || (snapshot.metadata.fromCache && !results.has(classId))) return;
+                results.set(classId, {
+                  rows: snapshot.docs.map((item) => ({ ...item.data(), id: item.id })),
+                  offline: snapshot.metadata.fromCache,
+                });
+                if (results.size !== groups.length) return;
+                confirmed = true;
+                const values = [...results.values()];
+                const rows = values.flatMap((result) => result.rows);
+                if (groups.length > 1 && spec.order) {
+                  const order = spec.order;
+                  const milliseconds = (row: Record<string, unknown>) =>
+                    (row[order] as Timestamp | undefined)?.toMillis() ?? 0;
+                  rows.sort((a, b) => milliseconds(b) - milliseconds(a));
+                }
+                update(
+                  rows.slice(0, spec.pageSize) as T,
+                  values.some((result) => result.offline),
+                );
+              },
+              onError,
+            ),
+          );
+        }
       })
       .catch(onError);
 
@@ -150,7 +184,7 @@ export function useLive<T>(scope: string, source: Source | null, attempt = 0): L
     return () => {
       active = false;
       clearTimeout(timer);
-      stop();
+      for (const stop of stops) stop();
     };
   }, [encoded, key]);
 

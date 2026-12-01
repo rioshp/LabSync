@@ -10,10 +10,12 @@ import { selectLabActivities } from './activity';
 
 export default function LabActivitySheet({
   lab,
+  radiusMeters,
   userLocation,
   onClose,
 }: {
   lab: Lab;
+  radiusMeters?: number;
   userLocation: Coordinates | null;
   onClose: () => void;
 }) {
@@ -48,7 +50,7 @@ export default function LabActivitySheet({
     <Card title={lab.name}>
       {lab.description ? <Text style={styles.text}>{lab.description}</Text> : null}
       <Text style={styles.muted}>
-        Radius presensi {lab.radiusMeters} m
+        {radiusMeters == null ? 'Radius belum diatur' : `Radius presensi ${radiusMeters} m`}
         {userLocation
           ? ` · ${Math.round(calculateDistanceMeters(userLocation, lab))} m dari posisimu`
           : ''}
