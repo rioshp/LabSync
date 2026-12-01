@@ -103,6 +103,13 @@ test('the root stack protects tabs and details by account phase and role', () =>
     'index',
     '(tabs)',
     'aslab/policy',
+    'aslab/lab-form',
+    'aslab/course-form',
+    'aslab/class-form',
+    'aslab/class-detail',
+    'aslab/bulk-kelas',
+    'aslab/bulk-praktikan',
+    'aslab/bulk-asprak',
   ]);
   assert.deepEqual(rootScreens({ user, phase: 'active', role: 'praktikan' }), [
     'index',
@@ -300,6 +307,9 @@ test('Expo Router resolves actual screen files without obsolete demo routes', ()
   );
 
   assert.equal(leaf('/profil'), 'profil');
+  for (const name of ['lab-form', 'course-form', 'class-form', 'class-detail', 'bulk-kelas', 'bulk-praktikan', 'bulk-asprak']) {
+    assert.equal(leaf('/aslab/' + name), 'aslab/' + name);
+  }
   assert.notEqual(leaf('/asisten-sesi'), 'asisten-sesi');
 });
 

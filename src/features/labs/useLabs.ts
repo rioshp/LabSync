@@ -51,13 +51,13 @@ function useCollection<T>(key: string, subscribe: Subscribe<T>) {
   };
 }
 
-export function useLabs() {
+export function useLabs(enabled = true) {
   const { user, phase } = useAuth();
   const subscribe = useCallback<Subscribe<Lab>>(
     (onChange, onError) => subscribeLabs({ onChange, onError }),
     [],
   );
-  return useCollection(phase === 'active' ? (user?.uid ?? '') : '', subscribe);
+  return useCollection(enabled && phase === 'active' ? (user?.uid ?? '') : '', subscribe);
 }
 
 export function useLabSchedules(labId: string | null) {
