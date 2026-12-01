@@ -37,6 +37,9 @@ export type AcademicSession = {
   endTime: string;
   timeZone: string;
   status: AcademicSessionStatus;
+  presentCount?: number;
+  lateCount?: number;
+  excusedCount?: number;
 };
 
 export type AttendanceRecord = {
@@ -45,6 +48,8 @@ export type AttendanceRecord = {
   studentNameSnapshot: string;
   nimSnapshot: string;
   checkedInAt: Timestamp;
+  attendanceStatus?: 'on_time' | 'late';
+  fineAmount?: number;
 };
 
 export type ReviewSummary = {

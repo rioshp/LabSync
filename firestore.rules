@@ -33,7 +33,7 @@ service cloud.firestore {
     }
 
     function assignedClass(data) {
-      return hasRole('asisten') && request.auth.uid in data.asprakUids;
+      return hasRole('asisten') && data.status == 'active' && request.auth.uid in data.asprakUids;
     }
 
     function isAssignedAsprak(classId) {
@@ -61,8 +61,8 @@ service cloud.firestore {
 
     function activeMember(classId) {
       let enrollmentId = classId + '~' + request.auth.uid;
-      let enrollment = /databases/$(database)/documents/enrollments/$(enrollmentId);
-      return exists(enrollment) && get(enrollment).data.status == 'active';
+      let enrollment = get(/databases/$(database)/documents/enrollments/$(enrollmentId));
+      return enrollment != null && enrollment.data.status == 'active';
     }
 
 
@@ -354,20 +354,32 @@ service cloud.firestore {
         return validText(data.moduleTitle, 120) && validText(data.room, 120)
           && data.startsAt is timestamp && data.endsAt is timestamp && data.endsAt > data.startsAt
           && data.labId is string && lab.status == 'active'
-          && (expectedLab == null || data.labId == expectedLab);
+          && data.labId == expectedLab;
       }
       function validNewSession(data) {
         let parent = get(classPath(data.classId)).data;
         return parent.status == 'active' && classOperator(parent)
           && data.keys().hasOnly(['classId', 'courseId', 'aslabUid', 'assistantUid', 'moduleTitle',
             'room', 'startsAt', 'endsAt', 'status', 'openedAt', 'closedAt', 'cancelledAt',
-            'openedBy', 'closedBy', 'pendingPermitCount', 'createdAt', 'updatedAt', 'labId'])
+            'openedBy', 'closedBy', 'pendingPermitCount', 'createdAt', 'updatedAt', 'labId', 'recap'])
           && validSchedule(data, parent.get('labId', null)) && data.assistantUid == parent.assistantUid
           && data.aslabUid == parent.get('aslabUid', null) && data.courseId == parent.get('courseId', null)
           && data.status == 'scheduled' && data.openedAt == null && data.closedAt == null
           && data.openedBy == null && data.closedBy == null && data.cancelledAt == null
-          && data.pendingPermitCount == 0 && data.createdAt == request.time && data.updatedAt == request.time
+          && data.pendingPermitCount == 0 && data.recap == {'present': 0, 'late': 0, 'excused': 0}
+          && data.createdAt == request.time && data.updatedAt == request.time
           && pairedSessionCount(data, 1, 0);
+      }
+      function confirmedOpening(data) {
+        let policy = get(/databases/$(database)/documents/settings/practicumPolicy).data;
+        return data.lateOpenConfirmed is bool && policy.gracePeriodMinutes is int
+          && (data.lateOpenConfirmed || request.time <= data.startsAt + duration.value(policy.gracePeriodMinutes, 'm'));
+      }
+      function validClosingRecap(before, after) {
+        let existing = before.get('recap', null);
+        let recap = existing == null ? {'present': null, 'late': null, 'excused': null} : existing;
+        return after.presentCount == recap.present && after.lateCount == recap.late
+          && after.excusedCount == recap.excused;
       }
       function validSessionUpdate(before, after) {
         let parent = get(classPath(before.classId)).data;
@@ -377,29 +389,51 @@ service cloud.firestore {
             && changed.hasOnly(['moduleTitle', 'room', 'startsAt', 'endsAt', 'labId', 'updatedAt'])
             && validSchedule(after, parent.get('labId', null)))
           || (before.status == 'scheduled' && after.status == 'open' && assignedClass(parent)
-            && changed.hasOnly(['status', 'openedAt', 'openedBy', 'updatedAt'])
+            && changed.hasOnly(['status', 'openedAt', 'openedBy', 'updatedAt', 'lateOpenConfirmed'])
+            && before.get('recap', null) is map
             && after.openedAt == request.time && after.openedBy == request.auth.uid && validSchedule(after, before.labId)
+            && confirmedOpening(after)
             && pairedSessionCount(after, 0, 1))
           || (before.status == 'open' && after.status == 'closed' && assignedClass(parent)
-            && changed.hasOnly(['status', 'closedAt', 'closedBy', 'updatedAt'])
-            && after.closedAt == request.time && after.closedBy == request.auth.uid && pairedSessionCount(after, -1, -1))
+            && changed.hasOnly(['status', 'closedAt', 'closedBy', 'updatedAt', 'presentCount', 'lateCount', 'excusedCount'])
+            && after.closedAt == request.time && after.closedBy == request.auth.uid
+            && validClosingRecap(before, after) && pairedSessionCount(after, -1, -1))
           || (before.status == 'scheduled' && after.status == 'cancelled'
             && changed.hasOnly(['status', 'cancelledAt', 'updatedAt'])
             && before.pendingPermitCount == 0 && after.cancelledAt == request.time && pairedSessionCount(after, -1, 0))
         );
       }
+      function validAttendanceCountChange(before, after) {
+        let id = sessionId + '~' + request.auth.uid;
+        let path = /databases/$(database)/documents/attendances/$(id);
+        let next = getAfter(path).data;
+        return before.status == 'open' && !exists(path) && next.checkedInAt == request.time
+          && next.studentUid == request.auth.uid && next.classId == before.classId && next.sessionId == sessionId
+          && after.lastAttendanceChangeId == id && after.updatedAt == request.time
+          && after.diff(before).affectedKeys().hasOnly(['recap', 'lastAttendanceChangeId', 'updatedAt'])
+          && after.recap == {'present': before.recap.present + 1,
+            'late': before.recap.late + (next.attendanceStatus == 'late' ? 1 : 0), 'excused': before.recap.excused};
+      }
+      function validPermitRecap(before, after, approval) {
+        let recap = before.get('recap', null);
+        return approval && recap != null && before.status in ['scheduled', 'open']
+          ? after.recap == {'present': recap.present, 'late': recap.late, 'excused': recap.excused + 1}
+          : after.get('recap', null) == recap;
+      }
       function validPermitCountChange(before, after) {
         let path = /databases/$(database)/documents/permits/$(after.lastPermitChangeId);
         let next = getAfter(path).data;
-        return after.diff(before).affectedKeys().hasOnly(['pendingPermitCount', 'lastPermitChangeId', 'updatedAt'])
+        return after.diff(before).affectedKeys().hasOnly(['pendingPermitCount', 'lastPermitChangeId', 'updatedAt', 'recap'])
           && after.updatedAt == request.time && after.pendingPermitCount >= 0
           && next.classId == before.classId && next.sessionId == sessionId
           && next.assistantUid == before.assistantUid
           && ((!exists(path) && next.studentUid == request.auth.uid && next.status == 'pending'
-              && next.submittedAt == request.time && after.pendingPermitCount == before.pendingPermitCount + 1)
+              && next.submittedAt == request.time && after.pendingPermitCount == before.pendingPermitCount + 1
+              && validPermitRecap(before, after, false))
             || (isAssignedAsprak(before.classId) && get(path).data.status == 'pending'
               && next.status in ['approved', 'rejected'] && next.decidedAt == request.time
-              && next.decidedBy == request.auth.uid && after.pendingPermitCount == before.pendingPermitCount - 1));
+              && next.decidedBy == request.auth.uid && after.pendingPermitCount == before.pendingPermitCount - 1
+              && validPermitRecap(before, after, next.status == 'approved')));
       }
       function pairedLabSchedule(data) {
         let path = /databases/$(database)/documents/labSchedules/$(sessionId);
@@ -412,9 +446,15 @@ service cloud.firestore {
         || (hasRole('praktikan') && hasAttendanceForSession(resource.data.classId, sessionId));
       allow create: if ownCreateId(sessionId) && validNewSession(request.resource.data)
         && pairedLabSchedule(request.resource.data);
-      allow update: if validSessionUpdate(resource.data, request.resource.data)
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'status', 'moduleTitle', 'room', 'startsAt', 'endsAt', 'labId'])
+        && validSessionUpdate(resource.data, request.resource.data)
         && pairedLabSchedule(request.resource.data);
-      allow update: if request.auth != null && validPermitCountChange(resource.data, request.resource.data);
+      allow update: if request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasAny(['pendingPermitCount'])
+        && validPermitCountChange(resource.data, request.resource.data);
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasAny(['recap'])
+        && hasRole('praktikan') && validAttendanceCountChange(resource.data, request.resource.data);
     }
 
 
@@ -462,7 +502,8 @@ service cloud.firestore {
           && data.joinedAt == request.time && data.updatedAt == request.time
           && (!('transferredFromClassId' in data) || pairedTransferIn(data));
       }
-      allow read: if ownsAcademicRecord(resource.data);
+      allow read: if ownsAcademicRecord(resource.data)
+        || (resource.data.status == 'active' && classOwner(resource.data.classId, true));
       allow get: if resource == null && (classOwner(classIdFromPair(enrollmentId), true)
         || ownMissingPair(enrollmentId));
       allow create: if validEnrollment(request.resource.data);
@@ -482,11 +523,12 @@ service cloud.firestore {
       return /databases/$(database)/documents/sessions/$(sessionId);
     }
 
-    function validParticipation(id, data, allowedStatuses) {
+    function validParticipation(id, data, allowedStatuses, session) {
       let student = get(/databases/$(database)/documents/users/$(data.studentUid)).data;
       let parent = get(/databases/$(database)/documents/classes/$(data.classId)).data;
-      let session = get(sessionPath(data.sessionId)).data;
-      return id == data.sessionId + '~' + data.studentUid && ownsAsStudent(data.studentUid)
+      return request.auth != null && data.studentUid == request.auth.uid
+        && id == data.sessionId + '~' + data.studentUid
+        && student.role == 'praktikan' && student.accountStatus == 'active'
         && parent.status == 'active' && activeMember(data.classId)
         && session.classId == data.classId && session.status in allowedStatuses
         && session.assistantUid == parent.assistantUid && data.aslabUid == parent.get('aslabUid', null)
@@ -496,8 +538,7 @@ service cloud.firestore {
           'moduleTitle': session.moduleTitle, 'startsAt': session.startsAt, 'timeZone': parent.timeZone};
     }
 
-    function validCheckInLocation(data) {
-      let session = get(sessionPath(data.sessionId)).data;
+    function validCheckInLocation(data, session, policy) {
       let lab = get(/databases/$(database)/documents/labs/$(session.labId)).data;
       let sample = data.checkInLocation;
       let distance = latlng.value(sample.latitude, sample.longitude).distance(latlng.value(lab.latitude, lab.longitude));
@@ -507,15 +548,18 @@ service cloud.firestore {
         && sample.capturedAt is timestamp
         && sample.capturedAt >= request.time - duration.value(30, 's')
         && sample.capturedAt <= request.time + duration.value(5, 's')
-        && data.radiusMeters == practicumPolicy().radiusMeters && validRadius(data.radiusMeters)
+        && data.radiusMeters == policy.radiusMeters && validRadius(data.radiusMeters)
         && distance <= data.radiusMeters
         && data.distanceMeters is number && data.distanceMeters >= 0
         && math.abs(data.distanceMeters - distance) <= 1.0;
     }
 
-    function validAttendanceTiming(id, data) {
-      let policy = practicumPolicy();
-      let session = get(sessionPath(data.sessionId)).data;
+    function pairedLateFine(path, id) {
+      let next = getAfter(path).data;
+      return !exists(path) && next.attendanceId == id && next.createdAt == request.time;
+    }
+
+    function validAttendanceTiming(id, data, session, policy) {
       let deadline = session.startsAt + duration.value(policy.gracePeriodMinutes, 'm');
       let fine = /databases/$(database)/documents/fines/$(id);
       return data.gracePeriodMinutes == policy.gracePeriodMinutes && data.graceDeadlineAt == deadline
@@ -525,8 +569,7 @@ service cloud.firestore {
           || (request.time > deadline && data.attendanceStatus == 'late'
               && data.lateMinutes is int && data.lateMinutes >= 1
               && ((policy.fineAmount == 0 && data.fineId == null && !existsAfter(fine))
-                || (policy.fineAmount > 0 && data.fineId == id && !exists(fine)
-                  && getAfter(fine).data.attendanceId == id && getAfter(fine).data.createdAt == request.time))));
+                || (policy.fineAmount > 0 && data.fineId == id && pairedLateFine(fine, id)))));
     }
 
     match /fines/{fineId} {
@@ -558,20 +601,34 @@ service cloud.firestore {
     }
 
     match /attendances/{attendanceId} {
-      function noConflictingPermit() {
-        let path = /databases/$(database)/documents/permits/$(attendanceId);
-        return !existsAfter(path) || getAfter(path).data.status == 'rejected';
+      function pairedAttendanceRecap(path, prior) {
+        let next = getAfter(path).data;
+        return prior.get('recap', null) == null
+          || (next.lastAttendanceChangeId == attendanceId && next.updatedAt == request.time
+            && next.recap.present == prior.recap.present + 1);
       }
-      allow read: if ownsAcademicRecord(resource.data);
-      allow get: if ownMissingPair(attendanceId);
-      allow create: if request.resource.data.keys().hasOnly(['classId', 'sessionId', 'assistantUid',
+      function noConflictingPermit() {
+        let permit = getAfter(/databases/$(database)/documents/permits/$(attendanceId));
+        return permit == null || permit.data.status == 'rejected';
+      }
+      function validAttendance(data) {
+        // Reuse these reads so presensi with both a fine and a recap stays within the per-write limit.
+        let path = sessionPath(data.sessionId);
+        let session = get(path).data;
+        let policy = practicumPolicy();
+        return data.keys().hasOnly(['classId', 'sessionId', 'assistantUid',
           'studentUid', 'studentNameSnapshot', 'nimSnapshot', 'sessionSnapshot', 'checkedInAt',
           'labId', 'checkInLocation', 'distanceMeters', 'radiusMeters', 'aslabUid',
           'attendanceStatus', 'gracePeriodMinutes', 'graceDeadlineAt', 'fineAmount', 'lateMinutes', 'fineId'])
-        && request.resource.data.checkedInAt == request.time
-        && validParticipation(attendanceId, request.resource.data, ['open'])
-        && noConflictingPermit() && validCheckInLocation(request.resource.data)
-        && validAttendanceTiming(attendanceId, request.resource.data);
+          && data.checkedInAt == request.time
+          && validParticipation(attendanceId, data, ['open'], session)
+          && noConflictingPermit() && validCheckInLocation(data, session, policy)
+          && validAttendanceTiming(attendanceId, data, session, policy)
+          && pairedAttendanceRecap(path, session);
+      }
+      allow read: if ownsAcademicRecord(resource.data);
+      allow get: if ownMissingPair(attendanceId);
+      allow create: if validAttendance(request.resource.data);
     }
 
     match /permits/{permitId} {
@@ -583,11 +640,12 @@ service cloud.firestore {
           && next.pendingPermitCount == prior.pendingPermitCount + step;
       }
       function validPermit(data) {
+        let session = get(sessionPath(data.sessionId)).data;
         return data.keys().hasOnly(['classId', 'sessionId', 'assistantUid', 'studentUid',
             'studentNameSnapshot', 'nimSnapshot', 'sessionSnapshot', 'reason', 'status',
             'submittedAt', 'decidedBy', 'decidedAt', 'decisionNote', 'aslabUid', 'labId'])
-          && validParticipation(permitId, data, ['scheduled', 'open'])
-          && data.labId == get(sessionPath(data.sessionId)).data.get('labId', null)
+          && validParticipation(permitId, data, ['scheduled', 'open'], session)
+          && data.labId == session.get('labId', null)
           && !existsAfter(/databases/$(database)/documents/attendances/$(permitId))
           && validText(data.reason, 1000) && data.reason.size() >= 10 && data.status == 'pending'
           && data.submittedAt == request.time && data.decidedBy == null

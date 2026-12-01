@@ -29,7 +29,8 @@ function setup() {
       where: (field, operator, value) => ({ kind: 'where', field, operator, value }),
       orderBy: (field, direction) => ({ kind: 'orderBy', field, direction }),
       query: (target, ...constraints) => ({ kind: 'query', target, constraints }),
-      onSnapshot: (target, next, error) => {
+      onSnapshot: (target, options, next, error) => {
+        if (typeof options === 'function') [next, error] = [options, next];
         const listener = { target, next, error, stopped: false };
         listeners.push(listener);
         return () => {
@@ -77,6 +78,25 @@ const classSnapshot = (id, data, fromCache = false) => ({
 const querySnapshot = (docs, fromCache = false) => ({
   docs: docs.map(([id, data]) => ({ id, data: () => data })),
   metadata: { fromCache },
+});
+
+test('assistant class watcher ignores unconfirmed cache and stops when access is denied', async () => {
+  const { listeners, subscribeAssistantClasses } = setup();
+  const values = [];
+  const errors = [];
+  const stop = subscribeAssistantClasses('assistant-a', (rows) => values.push(rows), (error) => errors.push(error));
+  await new Promise(setImmediate);
+  const listener = listeners[0];
+  listener.next(querySnapshot([['class-a', classData()]], true));
+  assert.equal(values.length, 0);
+  listener.next(querySnapshot([['class-a', classData()], ['old', classData({ status: 'archived' })]]));
+  assert.deepEqual(values[0].map(({ id }) => id), ['class-a']);
+  listener.error(new Error('permission-denied'));
+  assert.equal(listener.stopped, true);
+  listener.next(querySnapshot([['class-b', classData()]]));
+  assert.equal(values.length, 1);
+  assert.equal(errors.length, 1);
+  stop();
 });
 
 function emit(listener, docs, fromCache = false) {
@@ -168,6 +188,7 @@ test('assistant reads only their classes and receives sorted root session update
   assert.equal(collectionPath(classQuery), 'classes');
   assert.deepEqual(classQuery.target.constraints, [
     { kind: 'where', field: 'asprakUids', operator: 'array-contains', value: 'assistant-a' },
+    { kind: 'where', field: 'status', operator: '==', value: 'active' },
   ]);
 
   emit(classQuery, [['class-a', classData()]]);
@@ -380,17 +401,10 @@ test('session review summary watches only the selected session owned by the assi
     assert.fail,
   );
   await new Promise(setImmediate);
-  const listener = findListener(listeners, (entry) => collectionPath(entry) === 'reviewSummaries');
-  assert.deepEqual(
-    listener.target.constraints.map(({ field, operator, value }) => [field, operator, value]),
-    [
-      ['classId', '==', 'class-a'],
-      ['__name__', '==', 'session-a'],
-    ],
-  );
-  emit(listener, []);
+  const listener = findListener(listeners, (entry) => docPath(entry) === 'reviewSummaries/session-a');
+  emitDocument(listener, 'session-a', undefined);
   assert.equal(summaries.at(-1).totalSubmitted, 0);
-  emit(listener, [['session-a', { totalSubmitted: 3, positiveCount: 1, failedCount: 1 }]]);
+  emitDocument(listener, 'session-a', { classId: 'class-a', totalSubmitted: 3, positiveCount: 1, failedCount: 1 });
   assert.equal(summaries.at(-1).pendingCount, 1);
   stop();
   assert.equal(listener.stopped, true);

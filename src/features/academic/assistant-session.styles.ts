@@ -181,6 +181,8 @@ export const styles = StyleSheet.create({
     color: BrandColors.ink,
     fontSize: 12,
     fontWeight: '700',
+    maxWidth: '45%',
+    textAlign: 'right',
   },
   pillChartRow: {
     flexDirection: 'row',

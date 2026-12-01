@@ -388,6 +388,8 @@ test('session detail opens the selected tab and loads data only for that tab', (
       '@/hooks/useAuth': { useAuth: () => ({ user: { uid: 'asisten' }, role: 'asisten' }) },
       '@/lib/mutations': {},
       '@/features/academic/useAcademic': {
+        useAssistantClasses: () => data([]),
+        useClassRoster: () => data([]),
         useAssistantSession: (classId, sessionId) => {
           assert.deepEqual([classId, sessionId], ['basis-data', 'query']);
           return data(session);
@@ -409,10 +411,8 @@ test('session detail opens the selected tab and loads data only for that tab', (
           });
         },
       },
-      '@/features/academic/time': {
-        formatSessionRange: () => '09.00–11.00',
-        formatDateTime: () => '09.00',
-      },
+      '@/features/participation/data': { useLive: () => ({ data: [], loading: false, error: null }) },
+      './session-schedule-form': { SessionScheduleForm: 'session-schedule-form' },
       './assistant-session.styles': { styles: {} },
     },
   );

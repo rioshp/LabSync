@@ -98,8 +98,7 @@ async function getActiveStudentPushTokens(classId: string): Promise<string[]> {
 
 /**
  * Trigger 1: Notifikasi saat sesi praktikum dibuka (openSession).
- * Memakai auth.currentUser.uid langsung (asisten yang membuka sesi pasti masih login)
- * agar tidak perlu membaca classData dua kali dan menghindari race condition.
+ * Penerima mengikuti keanggotaan kelas. Kedua Asprak yang ditugaskan memakai jalur yang sama.
  */
 export async function notifySessionOpened(params: {
   classId: string;
