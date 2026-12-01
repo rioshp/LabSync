@@ -45,8 +45,7 @@ export default function ScheduleScreen() {
   const { open, upcoming, overdue, past } = groupSchedule(sessions);
 
   const upcomingSessions = [...upcoming, ...overdue];
-  const filteredSessions =
-    filter === 'open' ? open : filter === 'past' ? past : upcomingSessions;
+  const filteredSessions = filter === 'open' ? open : filter === 'past' ? past : upcomingSessions;
 
   function openSession(session: AcademicSession) {
     router.push({
@@ -153,10 +152,7 @@ export default function ScheduleScreen() {
               return (
                 <View
                   key={session.id}
-                  style={[
-                    styles.sessionCard,
-                    session.status === 'open' && styles.sessionCardOpen,
-                  ]}
+                  style={[styles.sessionCard, session.status === 'open' && styles.sessionCardOpen]}
                 >
                   <View style={styles.sessionHeader}>
                     <View style={styles.classBadge}>
@@ -183,10 +179,7 @@ export default function ScheduleScreen() {
                         size={14}
                         tintColor={BrandColors.muted}
                       />
-                      <Text
-                        accessibilityLabel={`Tanggal: ${dateLabel}`}
-                        style={styles.detailValue}
-                      >
+                      <Text accessibilityLabel={`Tanggal: ${dateLabel}`} style={styles.detailValue}>
                         {dateLabel}
                       </Text>
                     </View>
@@ -196,10 +189,7 @@ export default function ScheduleScreen() {
                         size={14}
                         tintColor={BrandColors.muted}
                       />
-                      <Text
-                        accessibilityLabel={`Waktu: ${timeLabel}`}
-                        style={styles.detailValue}
-                      >
+                      <Text accessibilityLabel={`Waktu: ${timeLabel}`} style={styles.detailValue}>
                         {timeLabel}
                       </Text>
                     </View>

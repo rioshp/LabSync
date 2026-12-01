@@ -8,7 +8,13 @@ import { mutationError } from '@/lib/mutations';
 
 type Choice = { id: string; label: string };
 
-export function OptionPicker({ label, choices, selected, onSelect, disabled }: {
+export function OptionPicker({
+  label,
+  choices,
+  selected,
+  onSelect,
+  disabled,
+}: {
   label: string;
   choices: Choice[];
   selected: string;
@@ -33,7 +39,10 @@ export function OptionPicker({ label, choices, selected, onSelect, disabled }: {
               key={choice.id}
               accessibilityRole="radio"
               accessibilityState={{ checked: selected === choice.id }}
-              onPress={() => { onSelect(choice.id); setExpanded(false); }}
+              onPress={() => {
+                onSelect(choice.id);
+                setExpanded(false);
+              }}
               style={[local.choice, choice.id === selected && local.selected]}
             >
               <Text style={styles.text}>{choice.label}</Text>
@@ -73,8 +82,14 @@ export function useManagementAction() {
 const local = StyleSheet.create({
   picker: { gap: 6 },
   choice: {
-    minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 8,
-    borderRadius: 10, borderColor: BrandColors.line, borderWidth: 1, marginBottom: 4,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderColor: BrandColors.line,
+    borderWidth: 1,
+    marginBottom: 4,
   },
   selected: { backgroundColor: BrandColors.soft, borderColor: BrandColors.ink },
 });

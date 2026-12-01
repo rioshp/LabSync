@@ -3,12 +3,26 @@ const { test } = require('node:test');
 const { loadTypeScript } = require('./load-typescript.cjs');
 
 test('open notification fires only for the transaction that changes session status', async () => {
-  const results = [{ openingConfirmation: 'confirm' }, { status: 'open', changed: true }, { status: 'open', changed: false }];
+  const results = [
+    { openingConfirmation: 'confirm' },
+    { status: 'open', changed: true },
+    { status: 'open', changed: false },
+  ];
   const sent = [];
   const { mutate } = loadTypeScript('src/lib/mutations.ts', {
-    'expo-crypto': {}, './labs': {}, './classes': {}, './courses': {}, './firebase-error': {},
-    './notification-triggers': { notifySessionOpened: async (params) => { sent.push(params); } },
-    './participation': {}, './reviews': {}, './roster': {},
+    'expo-crypto': {},
+    './labs': {},
+    './classes': {},
+    './courses': {},
+    './firebase-error': {},
+    './notification-triggers': {
+      notifySessionOpened: async (params) => {
+        sent.push(params);
+      },
+    },
+    './participation': {},
+    './reviews': {},
+    './roster': {},
     './sessions': { changeSession: async () => results.shift() },
   });
   const session = { classId: 'class-a', sessionId: 'session-a' };

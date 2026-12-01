@@ -69,7 +69,8 @@ function PermitInbox({ uid }: { uid: string }) {
 
   async function confirm() {
     if (lock.current || !selectedPermit) return;
-    if (selectedPermit.decision === 'rejected' && !note.trim()) return setError('Isi alasan penolakan.');
+    if (selectedPermit.decision === 'rejected' && !note.trim())
+      return setError('Isi alasan penolakan.');
     lock.current = true;
     setBusy(true);
     setError(null);
@@ -212,7 +213,9 @@ function PermitInbox({ uid }: { uid: string }) {
         >
           <AuthField
             label={
-              selectedPermit.decision === 'rejected' ? 'Alasan penolakan (wajib)' : 'Catatan (opsional)'
+              selectedPermit.decision === 'rejected'
+                ? 'Alasan penolakan (wajib)'
+                : 'Catatan (opsional)'
             }
             value={note}
             onChangeText={setNote}

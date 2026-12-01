@@ -55,8 +55,9 @@ export async function sendExpoPushNotifications(messages: ExpoPushMessage[]): Pr
 async function getActiveStudentPushTokens(classId: string): Promise<string[]> {
   try {
     const { db } = await import('@/lib/firebase');
-    const { collection, getDocs, query, where, doc, getDoc } =
-      await import('@react-native-firebase/firestore');
+    const { collection, getDocs, query, where, doc, getDoc } = await import(
+      '@react-native-firebase/firestore'
+    );
 
     const filters = [where('classId', '==', classId), where('status', '==', 'active')];
 

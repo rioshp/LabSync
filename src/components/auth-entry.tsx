@@ -139,7 +139,13 @@ export function AuthEntry({ initialMode = 'login' }: { initialMode?: 'login' | '
       header={resetting ? 'clean' : 'wave'}
       onBack={resetting ? returnToLogin : undefined}
       showHatch={resetting}
-      title={resetting ? 'Atur ulang password.' : registering ? 'Buat akun baru.' : 'Halo lagi,\nsiap praktikum?'}
+      title={
+        resetting
+          ? 'Atur ulang password.'
+          : registering
+            ? 'Buat akun baru.'
+            : 'Halo lagi,\nsiap praktikum?'
+      }
       description={
         resetting
           ? 'Masukkan email akun praktikum untuk menerima tautan reset.'
@@ -202,7 +208,10 @@ export function AuthEntry({ initialMode = 'login' }: { initialMode?: 'login' | '
             onSubmitEditing={() => submit('email')}
           />
         ) : null}
-        <Animated.View style={[styles.changingForm, { opacity }]} pointerEvents={transitioning ? 'none' : 'auto'}>
+        <Animated.View
+          style={[styles.changingForm, { opacity }]}
+          pointerEvents={transitioning ? 'none' : 'auto'}
+        >
           {registering ? (
             <AuthField
               label="Konfirmasi password"

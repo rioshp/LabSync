@@ -132,7 +132,8 @@ export function parseAttendance(id: string, data: Record<string, unknown>): Atte
     nimSnapshot: stringField(data, 'nimSnapshot'),
     checkedInAt: timestamp(data.checkedInAt, 'presensi'),
     ...(data.attendanceStatus === 'on_time' || data.attendanceStatus === 'late'
-      ? { attendanceStatus: data.attendanceStatus } : {}),
+      ? { attendanceStatus: data.attendanceStatus }
+      : {}),
     ...(typeof data.fineAmount === 'number' ? { fineAmount: data.fineAmount } : {}),
   };
 }
@@ -423,8 +424,13 @@ function watchQuery<T>(
   onError: (error: unknown) => void,
 ): Stop {
   return watch(
-    (db, next, error) => onSnapshot(query(collection(db, path), ...constraints),
-      { includeMetadataChanges: true }, next, error),
+    (db, next, error) =>
+      onSnapshot(
+        query(collection(db, path), ...constraints),
+        { includeMetadataChanges: true },
+        next,
+        error,
+      ),
     select,
     onChange,
     onError,
@@ -438,8 +444,12 @@ export function subscribeAssistantClasses(
 ): Stop {
   return watch(
     (db, next, error) =>
-      onSnapshot(query(collection(db, 'classes'), ...assistantClassFilters(uid)),
-        { includeMetadataChanges: true }, next, error),
+      onSnapshot(
+        query(collection(db, 'classes'), ...assistantClassFilters(uid)),
+        { includeMetadataChanges: true },
+        next,
+        error,
+      ),
     (snapshot: QuerySnapshot) =>
       snapshot.docs
         .map((item) => parseAcademicClass(item.id, item.data()))
@@ -489,7 +499,8 @@ export function subscribeAssistantSession(
   onError: (error: unknown) => void,
 ): Stop {
   return watch(
-    (db, next, error) => onSnapshot(doc(db, 'sessions', sessionId), { includeMetadataChanges: true }, next, error),
+    (db, next, error) =>
+      onSnapshot(doc(db, 'sessions', sessionId), { includeMetadataChanges: true }, next, error),
     (snapshot: DocumentSnapshot) => {
       const data = snapshot.data();
       return data?.classId === classInfo.id
@@ -527,10 +538,17 @@ export function subscribeSessionReviewSummary(
   onError: (error: unknown) => void,
 ): Stop {
   return watch(
-    (db, next, error) => onSnapshot(doc(db, 'reviewSummaries', sessionId), { includeMetadataChanges: true }, next, error),
+    (db, next, error) =>
+      onSnapshot(
+        doc(db, 'reviewSummaries', sessionId),
+        { includeMetadataChanges: true },
+        next,
+        error,
+      ),
     (snapshot: DocumentSnapshot) => {
       const data = snapshot.data();
-      if (data && data.classId !== classId) throw new Error('Ringkasan ulasan tidak cocok dengan kelas sesi.');
+      if (data && data.classId !== classId)
+        throw new Error('Ringkasan ulasan tidak cocok dengan kelas sesi.');
       return parseReviewSummary(sessionId, data);
     },
     onChange,

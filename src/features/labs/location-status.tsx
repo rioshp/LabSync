@@ -11,9 +11,7 @@ export function LocationStatus({ location }: { location: ReturnType<typeof useDe
           {location.error.message}
         </Text>
       ) : !location.sample && !location.stale ? (
-        <Text style={styles.muted}>
-          Posisi perangkat belum tersedia.
-        </Text>
+        <Text style={styles.muted}>Posisi perangkat belum tersedia.</Text>
       ) : null}
       {location.error?.code === 'blocked' ? (
         <AuthButton

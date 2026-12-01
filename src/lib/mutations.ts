@@ -56,7 +56,8 @@ export async function mutate<T = unknown>(
   // Jalankan trigger push notification setelah mutasi berhasil (non-blocking).
   try {
     if (
-      action === 'createSession' && changed &&
+      action === 'createSession' &&
+      changed &&
       typeof fields.classId === 'string' &&
       typeof createdSessionId === 'string'
     ) {
@@ -66,7 +67,8 @@ export async function mutate<T = unknown>(
         action: 'createSession',
       }).catch((err) => console.warn('Trigger notification createSession error:', err));
     } else if (
-      action === 'openSession' && changed &&
+      action === 'openSession' &&
+      changed &&
       typeof fields.classId === 'string' &&
       typeof fields.sessionId === 'string'
     ) {
@@ -75,7 +77,8 @@ export async function mutate<T = unknown>(
         sessionId: fields.sessionId,
       }).catch((err) => console.warn('Trigger notification openSession error:', err));
     } else if (
-      action === 'updateSession' && changed &&
+      action === 'updateSession' &&
+      changed &&
       typeof fields.classId === 'string' &&
       typeof fields.sessionId === 'string'
     ) {
@@ -85,7 +88,8 @@ export async function mutate<T = unknown>(
         action: 'updateSession',
       }).catch((err) => console.warn('Trigger notification updateSession error:', err));
     } else if (
-      action === 'cancelSession' && changed &&
+      action === 'cancelSession' &&
+      changed &&
       typeof fields.classId === 'string' &&
       typeof fields.sessionId === 'string'
     ) {
@@ -95,7 +99,8 @@ export async function mutate<T = unknown>(
         action: 'cancelSession',
       }).catch((err) => console.warn('Trigger notification cancelSession error:', err));
     } else if (
-      action === 'decidePermit' && changed &&
+      action === 'decidePermit' &&
+      changed &&
       typeof fields.permitId === 'string' &&
       (fields.decision === 'approved' || fields.decision === 'rejected')
     ) {

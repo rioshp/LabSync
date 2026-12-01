@@ -307,7 +307,15 @@ test('Expo Router resolves actual screen files without obsolete demo routes', ()
   );
 
   assert.equal(leaf('/profil'), 'profil');
-  for (const name of ['lab-form', 'course-form', 'class-form', 'class-detail', 'bulk-kelas', 'bulk-praktikan', 'bulk-asprak']) {
+  for (const name of [
+    'lab-form',
+    'course-form',
+    'class-form',
+    'class-detail',
+    'bulk-kelas',
+    'bulk-praktikan',
+    'bulk-asprak',
+  ]) {
     assert.equal(leaf('/aslab/' + name), 'aslab/' + name);
   }
   assert.notEqual(leaf('/asisten-sesi'), 'asisten-sesi');
@@ -411,7 +419,9 @@ test('session detail opens the selected tab and loads data only for that tab', (
           });
         },
       },
-      '@/features/participation/data': { useLive: () => ({ data: [], loading: false, error: null }) },
+      '@/features/participation/data': {
+        useLive: () => ({ data: [], loading: false, error: null }),
+      },
       './session-schedule-form': { SessionScheduleForm: 'session-schedule-form' },
       './assistant-session.styles': { styles: {} },
     },
