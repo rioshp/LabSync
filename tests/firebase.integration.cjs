@@ -79,7 +79,7 @@ async function client(label) {
   dependencies['./location'] = loadTypeScript('src/lib/location.ts');
   dependencies['./class-access'] = loadTypeScript('src/lib/class-access.ts');
   dependencies['./practicum-policy'] = loadTypeScript('src/lib/practicum-policy.ts', dependencies);
-  for (const module of ['labs', 'classes', 'sessions', 'roster', 'participation', 'reviews']) {
+  for (const module of ['labs', 'classes', 'courses', 'sessions', 'roster', 'participation', 'reviews']) {
     dependencies['./' + module] = loadTypeScript('src/lib/' + module + '.ts', dependencies);
   }
   dependencies['./notification-triggers'] = {
@@ -170,7 +170,7 @@ before(
     }
     const db = getAdminFirestore(admin);
     courseId = `${aslab.uid}~ppk-${runId}`;
-    await db.doc('courses/' + courseId).set({ name: 'PPK', aslabUid: aslab.uid, status: 'active' });
+    await db.doc('courses/' + courseId).set({ name: 'PPK', aslabUid: aslab.uid, status: 'active', activeClassCount: 0 });
     await setPolicy(50);
     await student.completeProfile('Praktikan A', '260001');
     await outsider.completeProfile('Praktikan B', '260002');
@@ -516,6 +516,8 @@ test('lab CRUD is role-scoped and projections publish every session transition a
       .unfinishedSessionCount,
     0,
   );
+  await assert.rejects(aslab.mutate('archiveLab', { labId: ids.labId }), /dipakai kelas/);
+  await aslab.mutate('archiveClass', { classId: ids.classId });
   await aslab.mutate('archiveLab', { labId: ids.labId });
   assert.equal((await getDocFromServer(lab)).data().status, 'archived');
   const cancellation = await locationFixture();
@@ -602,8 +604,7 @@ test('check-in rejects outside, stale and inaccurate samples and rules recompute
 
 test('lab selection and location are mandatory without breaking permits', async () => {
   const ids = await locationFixture();
-  await aslab.mutate('archiveLab', { labId: ids.labId });
-  await assert.rejects(assistant.mutate('openSession', ids), /tidak aktif/);
+  await assert.rejects(aslab.mutate('archiveLab', { labId: ids.labId }), /dipakai kelas/);
   const active = await locationFixture();
   await assistant.mutate('openSession', active);
   const pending = await student.mutate('submitPermit', {

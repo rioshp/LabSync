@@ -85,6 +85,7 @@ export async function changeLab(
     if (creating)
       tx.set(ref, {
         ...details,
+        activeClassCount: 0,
         ...audit,
         assistantUid: uid,
         aslabUid: uid,
@@ -92,9 +93,10 @@ export async function changeLab(
         createdAt: serverTimestamp(),
         archivedAt: null,
       });
-    else if (archiving)
+    else if (archiving) {
+      if (existing?.activeClassCount !== 0) throw new Error('Laboratorium masih dipakai kelas aktif.');
       tx.update(ref, { ...audit, status: 'archived', archivedAt: serverTimestamp() });
-    else tx.update(ref, { ...details, ...audit });
+    } else tx.update(ref, { ...details, ...audit });
     return { id };
   });
 }
@@ -110,6 +112,7 @@ export function subscribeLabs(options: LiveOptions<Lab>) {
     [where('status', '==', 'active'), orderBy('name')],
     parseLab,
     options,
+    (data) => typeof data.aslabUid === 'string',
   );
 }
 
@@ -131,6 +134,7 @@ function subscribeCollection<T>(
   constraints: Parameters<typeof query>[1][],
   parse: (id: string, data: Record<string, unknown>) => T,
   { onChange, onError }: LiveOptions<T>,
+  included: (data: Record<string, unknown>) => boolean = () => true,
 ): () => void {
   let active = true;
   let stop = () => {};
@@ -144,7 +148,10 @@ function subscribeCollection<T>(
           if (!active) return;
           try {
             onChange(
-              snapshot.docs.map((item) => parse(item.id, item.data())),
+              snapshot.docs.flatMap((item) => {
+                const data = item.data();
+                return included(data) ? [parse(item.id, data)] : [];
+              }),
               snapshot.metadata.fromCache,
             );
           } catch (error) {

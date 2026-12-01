@@ -133,6 +133,17 @@ service cloud.firestore {
           && resource.data.role in ['praktikan', 'asisten', 'aslab']);
       allow list: if hasRole('aslab') && request.query.limit <= 100
         && resource.data.accountStatus == 'active' && resource.data.role in ['asisten', 'aslab'];
+      function currentStudentLookup() {
+        return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      }
+      allow list: if hasRole('aslab') && request.query.limit <= 10
+        && resource.data.role == 'praktikan' && resource.data.accountStatus == 'active'
+        && currentStudentLookup().studentLookupAt + duration.value(1, 'm') >= request.time
+        && resource.data.displayName == currentStudentLookup().studentLookupName;
+      allow update: if verifiedUser(uid) && hasRole('aslab')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentLookupName', 'studentLookupAt'])
+        && validText(request.resource.data.studentLookupName, 100)
+        && request.resource.data.studentLookupAt == request.time;
       allow create: if verifiedUser(uid) && validStudentProfile(uid, request.resource.data);
       allow update: if verifiedUser(uid) && resource.data.accountStatus == 'active'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'nim', 'email', 'updatedAt'])
@@ -190,20 +201,51 @@ service cloud.firestore {
       allow create, update: if hasRole('aslab') && validPolicy(request.resource.data);
     }
 
+    function classReferences(data, field, masterId) {
+      return data.get('status', '') == 'active' && data.get(field, '') == masterId;
+    }
+
+    function validMasterCount(before, after, field, masterId) {
+      let path = classPath(after.lastClassChangeId);
+      let oldClass = exists(path) ? get(path).data : {};
+      let newClass = getAfter(path).data;
+      let wasUsed = classReferences(oldClass, field, masterId);
+      let isUsed = classReferences(newClass, field, masterId);
+      return hasRole('aslab') && ownsAsAslab(newClass.aslabUid)
+        && (oldClass.size() == 0 || oldClass.aslabUid == request.auth.uid)
+        && newClass.updatedAt == request.time && before.activeClassCount is int
+        && after.updatedAt == request.time && after.activeClassCount >= 0 && wasUsed != isUsed
+        && after.activeClassCount == before.activeClassCount + (isUsed ? 1 : -1)
+        && (!isUsed || before.status == 'active')
+        && after.diff(before).affectedKeys().hasOnly(['activeClassCount', 'lastClassChangeId', 'updatedAt']);
+    }
+
+    function pairedMasterCount(collection, masterId, classId, step) {
+      let path = /databases/$(database)/documents/$(collection)/$(masterId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return after.lastClassChangeId == classId && after.updatedAt == request.time
+        && after.activeClassCount == before.activeClassCount + step;
+    }
+
     match /courses/{courseId} {
       function validCourse(data) {
-        return data.keys().hasOnly(['name', 'code', 'aslabUid', 'status', 'createdAt', 'updatedAt', 'archivedAt'])
+        return data.keys().hasOnly(['name', 'code', 'aslabUid', 'status', 'createdAt', 'updatedAt', 'archivedAt',
+          'activeClassCount', 'lastClassChangeId'])
           && validText(data.name, 100) && data.get('code', '') is string && data.get('code', '').size() <= 30
           && data.updatedAt == request.time;
       }
       allow read: if activeUser();
       allow create: if ownsAsAslab(request.resource.data.aslabUid) && ownCreateId(courseId)
         && validCourse(request.resource.data) && request.resource.data.status == 'active'
-        && request.resource.data.createdAt == request.time && request.resource.data.archivedAt == null;
+        && request.resource.data.createdAt == request.time && request.resource.data.archivedAt == null
+        && request.resource.data.activeClassCount == 0 && !('lastClassChangeId' in request.resource.data);
+      allow update: if validMasterCount(resource.data, request.resource.data, 'courseId', courseId);
       allow update: if ownsAsAslab(resource.data.aslabUid) && resource.data.status == 'active'
         && validCourse(request.resource.data) && (
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'code', 'updatedAt'])
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'archivedAt', 'updatedAt'])
+            && resource.data.activeClassCount == 0
             && request.resource.data.status == 'archived' && request.resource.data.archivedAt == request.time)
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aslabUid', 'updatedAt'])
             && activeStaff(request.resource.data.aslabUid, 'aslab'))
@@ -216,33 +258,41 @@ service cloud.firestore {
           && (uids.size() == 0 || activeStaff(uids[0], 'asisten'))
           && (uids.size() < 2 || activeStaff(uids[1], 'asisten'));
       }
-      function validClassDetails(data) {
+      function validClassDetails(data, previousCourse) {
         let course = get(/databases/$(database)/documents/courses/$(data.courseId)).data;
         let lab = get(/databases/$(database)/documents/labs/$(data.labId)).data;
         return validText(data.name, 100) && validText(data.timeZone, 100)
-          && course.status == 'active' && course.aslabUid == data.aslabUid
+          && course.status == 'active' && (data.courseId == previousCourse || course.aslabUid == data.aslabUid)
           && course.name == data.courseName && course.name == data.practicumName
           && lab.status == 'active' && data.labName == lab.name;
       }
       function validNewClass(data) {
         return data.keys().hasOnly(['name', 'timeZone', 'courseId', 'courseName', 'practicumName',
           'labId', 'labName', 'aslabUid', 'assistantUid', 'asprakUids', 'status', 'createdAt', 'updatedAt',
-          'archivedAt', 'unfinishedSessionCount', 'activeStudentCount'])
-          && validClassDetails(data) && validAsprak(data.asprakUids) && data.assistantUid == data.aslabUid
+          'archivedAt', 'unfinishedSessionCount', 'activeStudentCount', 'openSessionCount'])
+          && validClassDetails(data, null) && validAsprak(data.asprakUids) && data.assistantUid == data.aslabUid
           && data.status == 'active' && data.createdAt == request.time
           && data.updatedAt == request.time && data.archivedAt == null
-          && data.unfinishedSessionCount == 0 && data.activeStudentCount == 0;
+          && data.unfinishedSessionCount == 0 && data.activeStudentCount == 0 && data.openSessionCount == 0
+          && pairedMasterCount('courses', data.courseId, classId, 1)
+          && pairedMasterCount('labs', data.labId, classId, 1);
       }
       function validSessionCountChange(before, after) {
         let path = sessionPath(after.lastSessionChangeId);
         let changed = getAfter(path).data;
+        let previous = exists(path) ? get(path).data.status : null;
+        let open = before.get('openSessionCount', 0);
+        let nextOpen = after.get('openSessionCount', 0);
         return before.status == 'active' && changed.classId == classId
-          && changed.updatedAt == request.time && after.unfinishedSessionCount >= 0
-          && ((!exists(path) && changed.status == 'scheduled'
-              && after.unfinishedSessionCount == before.unfinishedSessionCount + 1)
-            || (after.unfinishedSessionCount == before.unfinishedSessionCount - 1
-              && ((get(path).data.status == 'open' && changed.status == 'closed')
-                || (get(path).data.status == 'scheduled' && changed.status == 'cancelled'))));
+          && changed.updatedAt == request.time && after.unfinishedSessionCount >= 0 && nextOpen >= 0
+          && ((previous == null && changed.status == 'scheduled'
+              && after.unfinishedSessionCount == before.unfinishedSessionCount + 1 && nextOpen == open)
+            || (previous == 'scheduled' && changed.status == 'open'
+              && after.unfinishedSessionCount == before.unfinishedSessionCount && nextOpen == open + 1)
+            || (previous == 'scheduled' && changed.status == 'cancelled'
+              && after.unfinishedSessionCount == before.unfinishedSessionCount - 1 && nextOpen == open)
+            || (previous == 'open' && changed.status == 'closed'
+              && after.unfinishedSessionCount == before.unfinishedSessionCount - 1 && nextOpen == open - 1));
       }
       function validEnrollmentCountChange(before, after) {
         let path = /databases/$(database)/documents/enrollments/$(after.lastEnrollmentChangeId);
@@ -257,10 +307,20 @@ service cloud.firestore {
         let changed = after.diff(before).affectedKeys();
         return before.status == 'active' && after.updatedAt == request.time && (
           (changed.hasOnly(['name', 'courseId', 'courseName', 'practicumName', 'labId', 'labName', 'timeZone', 'updatedAt'])
-            && validClassDetails(after))
+            && validClassDetails(after, before.courseId)
+            && (before.courseId == after.courseId
+              || (pairedMasterCount('courses', before.courseId, classId, -1)
+                && pairedMasterCount('courses', after.courseId, classId, 1)))
+            && (before.labId == after.labId
+              || (before.unfinishedSessionCount == 0 && pairedMasterCount('labs', before.labId, classId, -1)
+                && pairedMasterCount('labs', after.labId, classId, 1))))
           || (changed.hasOnly(['status', 'archivedAt', 'updatedAt']) && before.unfinishedSessionCount == 0
-            && after.status == 'archived' && after.archivedAt == request.time)
-          || (changed.hasOnly(['asprakUids', 'updatedAt']) && validAsprak(after.asprakUids))
+            && after.status == 'archived' && after.archivedAt == request.time
+            && pairedMasterCount('courses', before.courseId, classId, -1)
+            && pairedMasterCount('labs', before.labId, classId, -1))
+          || (changed.hasOnly(['asprakUids', 'updatedAt']) && validAsprak(after.asprakUids)
+            && (after.asprakUids.size() > 0 || before.asprakUids.size() == 0
+              || before.get('openSessionCount', -1) == 0))
           || (changed.hasOnly(['activeStudentCount', 'lastEnrollmentChangeId', 'updatedAt'])
             && validEnrollmentCountChange(before, after))
         );
@@ -276,24 +336,25 @@ service cloud.firestore {
       allow update: if classOperator(resource.data)
         && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'unfinishedSessionCount', 'lastSessionChangeId', 'updatedAt'])
+          'unfinishedSessionCount', 'openSessionCount', 'lastSessionChangeId', 'updatedAt'])
         && validSessionCountChange(resource.data, request.resource.data);
     }
 
     match /sessions/{sessionId} {
-      function pairedSessionCount(data, step) {
+      function pairedSessionCount(data, step, openStep) {
         let path = classPath(data.classId);
         let before = get(path).data;
         let after = getAfter(path).data;
         return after.lastSessionChangeId == sessionId && after.updatedAt == request.time
-          && after.unfinishedSessionCount == before.unfinishedSessionCount + step;
+          && after.unfinishedSessionCount == before.unfinishedSessionCount + step
+          && after.get('openSessionCount', 0) == before.get('openSessionCount', 0) + openStep;
       }
-      function validSchedule(data, parent) {
+      function validSchedule(data, expectedLab) {
         let lab = get(/databases/$(database)/documents/labs/$(data.labId)).data;
         return validText(data.moduleTitle, 120) && validText(data.room, 120)
           && data.startsAt is timestamp && data.endsAt is timestamp && data.endsAt > data.startsAt
           && data.labId is string && lab.status == 'active'
-          && (parent.get('labId', null) == null || data.labId == parent.labId);
+          && (expectedLab == null || data.labId == expectedLab);
       }
       function validNewSession(data) {
         let parent = get(classPath(data.classId)).data;
@@ -301,12 +362,12 @@ service cloud.firestore {
           && data.keys().hasOnly(['classId', 'courseId', 'aslabUid', 'assistantUid', 'moduleTitle',
             'room', 'startsAt', 'endsAt', 'status', 'openedAt', 'closedAt', 'cancelledAt',
             'openedBy', 'closedBy', 'pendingPermitCount', 'createdAt', 'updatedAt', 'labId'])
-          && validSchedule(data, parent) && data.assistantUid == parent.assistantUid
+          && validSchedule(data, parent.get('labId', null)) && data.assistantUid == parent.assistantUid
           && data.aslabUid == parent.get('aslabUid', null) && data.courseId == parent.get('courseId', null)
           && data.status == 'scheduled' && data.openedAt == null && data.closedAt == null
           && data.openedBy == null && data.closedBy == null && data.cancelledAt == null
           && data.pendingPermitCount == 0 && data.createdAt == request.time && data.updatedAt == request.time
-          && pairedSessionCount(data, 1);
+          && pairedSessionCount(data, 1, 0);
       }
       function validSessionUpdate(before, after) {
         let parent = get(classPath(before.classId)).data;
@@ -314,16 +375,17 @@ service cloud.firestore {
         return parent.status == 'active' && classOperator(parent) && after.updatedAt == request.time && (
           (before.status == 'scheduled'
             && changed.hasOnly(['moduleTitle', 'room', 'startsAt', 'endsAt', 'labId', 'updatedAt'])
-            && validSchedule(after, parent))
+            && validSchedule(after, parent.get('labId', null)))
           || (before.status == 'scheduled' && after.status == 'open' && assignedClass(parent)
             && changed.hasOnly(['status', 'openedAt', 'openedBy', 'updatedAt'])
-            && after.openedAt == request.time && after.openedBy == request.auth.uid && validSchedule(after, parent))
+            && after.openedAt == request.time && after.openedBy == request.auth.uid && validSchedule(after, before.labId)
+            && pairedSessionCount(after, 0, 1))
           || (before.status == 'open' && after.status == 'closed' && assignedClass(parent)
             && changed.hasOnly(['status', 'closedAt', 'closedBy', 'updatedAt'])
-            && after.closedAt == request.time && after.closedBy == request.auth.uid && pairedSessionCount(after, -1))
+            && after.closedAt == request.time && after.closedBy == request.auth.uid && pairedSessionCount(after, -1, -1))
           || (before.status == 'scheduled' && after.status == 'cancelled'
             && changed.hasOnly(['status', 'cancelledAt', 'updatedAt'])
-            && before.pendingPermitCount == 0 && after.cancelledAt == request.time && pairedSessionCount(after, -1))
+            && before.pendingPermitCount == 0 && after.cancelledAt == request.time && pairedSessionCount(after, -1, 0))
         );
       }
       function validPermitCountChange(before, after) {
@@ -369,18 +431,36 @@ service cloud.firestore {
         return after.lastEnrollmentChangeId == enrollmentId && after.updatedAt == request.time
           && after.activeStudentCount == before.activeStudentCount + step;
       }
+      function pairedTransferIn(data) {
+        let sourceId = data.transferredFromClassId + '~' + data.studentUid;
+        let path = /databases/$(database)/documents/enrollments/$(sourceId);
+        let previous = get(path).data;
+        let next = getAfter(path).data;
+        return data.transferredFromClassId != data.classId
+          && previous.status == 'active' && next.status == 'removed'
+          && next.updatedAt == request.time && next.transferredToClassId == data.classId;
+      }
+      function pairedTransferOut(before, after) {
+        let targetId = after.transferredToClassId + '~' + before.studentUid;
+        let path = /databases/$(database)/documents/enrollments/$(targetId);
+        let next = getAfter(path).data;
+        return after.transferredToClassId != before.classId
+          && (!exists(path) || get(path).data.status == 'removed') && next.status == 'active'
+          && next.updatedAt == request.time && next.transferredFromClassId == before.classId;
+      }
       function validEnrollment(data) {
         let student = get(/databases/$(database)/documents/users/$(data.studentUid)).data;
         let parent = get(classPath(data.classId)).data;
         return data.keys().hasOnly(['classId', 'assistantUid', 'aslabUid', 'labId', 'studentUid',
-          'studentNameSnapshot', 'nimSnapshot', 'status', 'joinedAt', 'updatedAt', 'removedAt'])
+          'studentNameSnapshot', 'nimSnapshot', 'status', 'joinedAt', 'updatedAt', 'removedAt', 'transferredFromClassId'])
           && enrollmentId == data.classId + '~' + data.studentUid && parent.status == 'active'
           && ownsAsAslab(parent.aslabUid) && data.aslabUid == parent.aslabUid
           && data.assistantUid == parent.assistantUid && data.labId == parent.labId
           && student.role == 'praktikan' && student.accountStatus == 'active'
           && student.nim == data.nimSnapshot && student.displayName == data.studentNameSnapshot
           && data.status == 'active' && data.removedAt == null && pairedEnrollmentCount(data, 1)
-          && data.joinedAt == request.time && data.updatedAt == request.time;
+          && data.joinedAt == request.time && data.updatedAt == request.time
+          && (!('transferredFromClassId' in data) || pairedTransferIn(data));
       }
       allow read: if ownsAcademicRecord(resource.data);
       allow get: if resource == null && (classOwner(classIdFromPair(enrollmentId), true)
@@ -389,7 +469,10 @@ service cloud.firestore {
       allow update: if classOwner(resource.data.classId, true) && (
         (resource.data.status == 'removed' && validEnrollment(request.resource.data))
         || (resource.data.status == 'active'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'removedAt', 'updatedAt'])
+          && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'removedAt', 'updatedAt'])
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'status', 'removedAt', 'updatedAt', 'transferredToClassId'])
+              && pairedTransferOut(resource.data, request.resource.data)))
           && request.resource.data.status == 'removed' && request.resource.data.removedAt == request.time
           && request.resource.data.updatedAt == request.time && pairedEnrollmentCount(resource.data, -1))
       );
@@ -600,7 +683,8 @@ service cloud.firestore {
     match /labs/{labId} {
       function validLab(data) {
         return data.keys().hasOnly(['name', 'description', 'latitude', 'longitude', 'aslabUid',
-          'status', 'assistantUid', 'createdAt', 'updatedBy', 'updatedAt', 'archivedAt'])
+          'status', 'assistantUid', 'createdAt', 'updatedBy', 'updatedAt', 'archivedAt',
+          'activeClassCount', 'lastClassChangeId'])
           && validText(data.name, 100) && data.description is string && data.description.size() <= 500
           && validCoordinates(data) && data.updatedBy == request.auth.uid && data.updatedAt == request.time;
       }
@@ -608,7 +692,9 @@ service cloud.firestore {
       allow create: if ownsAsAslab(request.resource.data.aslabUid) && ownCreateId(labId)
         && validLab(request.resource.data) && request.resource.data.assistantUid == request.auth.uid
         && request.resource.data.status == 'active' && request.resource.data.archivedAt == null
-        && request.resource.data.createdAt == request.time;
+        && request.resource.data.createdAt == request.time && request.resource.data.activeClassCount == 0
+        && !('lastClassChangeId' in request.resource.data);
+      allow update: if validMasterCount(resource.data, request.resource.data, 'labId', labId);
       allow update: if ownsAsAslab(resource.data.aslabUid) && resource.data.status == 'active'
         && validLab(request.resource.data) && (
           (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -616,6 +702,7 @@ service cloud.firestore {
             && request.resource.data.status == 'active')
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'status', 'archivedAt', 'updatedBy', 'updatedAt'])
+            && resource.data.activeClassCount == 0
             && request.resource.data.status == 'archived' && request.resource.data.archivedAt == request.time)
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aslabUid', 'updatedBy', 'updatedAt'])
             && activeStaff(request.resource.data.aslabUid, 'aslab'))
