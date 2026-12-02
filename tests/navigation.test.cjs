@@ -123,6 +123,8 @@ test('the root stack protects tabs and details by account phase and role', () =>
     'praktikan/check-in',
     'praktikan/ajukan-izin',
     'praktikan/ulasan',
+    'praktikan/tagihan-detail',
+    'praktikan/riwayat-pembayaran',
   ]);
 });
 
