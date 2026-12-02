@@ -195,14 +195,16 @@ async function checkTransactions(owner, first, second, outsider, student, otherS
     await owner.changeEnrollment('addStudent', { classId: idClass, studentUid: uid });
   }
   const policy = (await getDocFromServer(doc(owner.db, 'settings/practicumPolicy'))).data();
-  const { id: sessionId } = await owner.changeSession('createSession', {
+  const sessionPayload = {
     classId: idClass,
     requestId: run,
     moduleTitle: run,
     room: run,
     startsAt: Date.now() - (policy.gracePeriodMinutes + 5) * 60_000,
     endsAt: Date.now() + 60_000,
-  });
+  };
+  await assert.rejects(owner.changeSession('createSession', sessionPayload), /Hanya Asprak/);
+  const { id: sessionId } = await second.changeSession('createSession', sessionPayload);
   const fields = { classId: idClass, sessionId };
   const studentSession = doc(student.db, 'sessions', sessionId);
   await assert.rejects(owner.changeSession('openSession', fields), /Hanya Asprak/);

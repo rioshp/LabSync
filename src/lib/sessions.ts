@@ -59,15 +59,14 @@ export async function changeSession(action: SessionAction, fields: Record<string
       const session = (await tx.get(ref)).data();
       const projection = (await tx.get(doc(db, 'labSchedules', sessionId))).data();
       const profile = (await tx.get(doc(db, 'users', uid))).data();
-      if (
-        !classData ||
-        profile?.accountStatus !== 'active' ||
-        !canOperateClass(classData, uid, profile.role)
-      ) {
+      if (profile?.accountStatus !== 'active') {
         throw new Error('Kelas tidak dapat diakses.');
       }
-      if (profile.role === 'aslab' && (action === 'openSession' || action === 'closeSession')) {
-        throw new Error('Hanya Asprak yang dapat membuka atau menutup sesi.');
+      if (profile.role !== 'asisten') {
+        throw new Error('Hanya Asprak yang ditugaskan yang dapat mengelola sesi.');
+      }
+      if (!classData || !canOperateClass(classData, uid, profile.role)) {
+        throw new Error('Kelas tidak dapat diakses.');
       }
       if (
         (session && session.classId !== classId) ||
