@@ -50,6 +50,8 @@ function RootNavigator() {
             <Stack.Screen name="praktikan/check-in" />
             <Stack.Screen name="praktikan/ajukan-izin" />
             <Stack.Screen name="praktikan/ulasan" />
+            <Stack.Screen name="praktikan/tagihan-detail" />
+            <Stack.Screen name="praktikan/riwayat-pembayaran" />
           </Stack.Protected>
         </Stack.Protected>
       </Stack>

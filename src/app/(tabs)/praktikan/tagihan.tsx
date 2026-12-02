@@ -1,1 +1,1 @@
-export { StudentFinesEntry as default } from '@/features/academic/sprint-four-entry';
+export { StudentFinesScreen as default } from '@/features/payments/student-fines';

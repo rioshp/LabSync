@@ -48,6 +48,21 @@ function navigateFromNotification(
     router.push('/praktikan/kelas' as any);
     return;
   }
+
+  if (type === 'fine_created' || type === 'payment_failed') {
+    const fineId = typeof data.fineId === 'string' ? data.fineId : '';
+    if (fineId) {
+      router.push(`/praktikan/tagihan-detail?fineId=${encodeURIComponent(fineId)}` as any);
+      return;
+    }
+    router.push('/praktikan/tagihan' as any);
+    return;
+  }
+
+  if (type === 'payment_success') {
+    router.push('/praktikan/riwayat-pembayaran' as any);
+    return;
+  }
 }
 
 export function useNotifications() {
