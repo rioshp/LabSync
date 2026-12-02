@@ -301,3 +301,30 @@ test('notifyFineCreatedLocal schedules an instant local notification for fine_cr
   assert.equal(scheduled[0].content.data.fineId, 'ses1~stu1');
   assert.equal(scheduled[0].content.data.url, '/praktikan/tagihan-detail?fineId=ses1~stu1');
 });
+
+test('resolveNotificationUrl routes fine_created, payment_success, and payment_failed accurately', () => {
+  const { resolveNotificationUrl } = loadTypeScript('src/hooks/useNotifications.ts', {
+    'expo-router': { useRouter: () => ({ push: () => {} }) },
+    react: { useCallback: (fn) => fn, useEffect: () => {}, useRef: (v) => ({ current: v }), useState: (v) => [v, () => {}] },
+    '@/hooks/useAuth': { useAuth: () => ({ user: null, phase: 'loading' }) },
+    '@/lib/notifications': {},
+  });
+
+  assert.equal(
+    resolveNotificationUrl({ type: 'fine_created', fineId: 'ses1~stu1' }),
+    '/praktikan/tagihan-detail?fineId=ses1~stu1',
+  );
+  assert.equal(
+    resolveNotificationUrl({ type: 'payment_success' }),
+    '/praktikan/riwayat-pembayaran',
+  );
+  assert.equal(
+    resolveNotificationUrl({ type: 'payment_failed', fineId: 'ses1~stu1' }),
+    '/praktikan/tagihan-detail?fineId=ses1~stu1',
+  );
+  assert.equal(
+    resolveNotificationUrl({ url: '/praktikan/tagihan-detail?fineId=abc' }),
+    '/praktikan/tagihan-detail?fineId=abc',
+  );
+  assert.equal(resolveNotificationUrl(undefined), null);
+});

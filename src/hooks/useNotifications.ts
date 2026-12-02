@@ -12,56 +12,58 @@ import {
   type NotificationPermissionStatus,
 } from '@/lib/notifications';
 
-function navigateFromNotification(
+export function resolveNotificationUrl(
   data: Record<string, unknown> | undefined,
-  router: ReturnType<typeof useRouter>,
-) {
-  if (!data) return;
+): string | null {
+  if (!data) return null;
 
   if (typeof data.url === 'string' && data.url.startsWith('/')) {
-    try {
-      router.push(data.url as any);
-      return;
-    } catch (error) {
-      console.warn('Gagal menavigasi ke url notifikasi:', data.url, error);
-    }
+    return data.url;
   }
 
   const { type, classId, sessionId } = data;
   if (type === 'session_created' || type === 'session_opened' || type === 'session_updated') {
-    if (classId && sessionId) {
-      router.push(`/praktikan/presensi?classId=${classId}&sessionId=${sessionId}` as any);
-      return;
+    if (typeof classId === 'string' && classId && typeof sessionId === 'string' && sessionId) {
+      return `/praktikan/presensi?classId=${encodeURIComponent(classId)}&sessionId=${encodeURIComponent(sessionId)}`;
     }
   }
 
   if (type === 'session_cancelled') {
-    router.push('/jadwal' as any);
-    return;
+    return '/jadwal';
   }
 
   if (type === 'permit_decided') {
-    if (classId && sessionId) {
-      router.push(`/praktikan/presensi?classId=${classId}&sessionId=${sessionId}` as any);
-      return;
+    if (typeof classId === 'string' && classId && typeof sessionId === 'string' && sessionId) {
+      return `/praktikan/presensi?classId=${encodeURIComponent(classId)}&sessionId=${encodeURIComponent(sessionId)}`;
     }
-    router.push('/praktikan/kelas' as any);
-    return;
+    return '/praktikan/kelas';
   }
 
   if (type === 'fine_created' || type === 'payment_failed') {
     const fineId = typeof data.fineId === 'string' ? data.fineId : '';
     if (fineId) {
-      router.push(`/praktikan/tagihan-detail?fineId=${encodeURIComponent(fineId)}` as any);
-      return;
+      return `/praktikan/tagihan-detail?fineId=${encodeURIComponent(fineId)}`;
     }
-    router.push('/praktikan/tagihan' as any);
-    return;
+    return '/praktikan/tagihan';
   }
 
   if (type === 'payment_success') {
-    router.push('/praktikan/riwayat-pembayaran' as any);
-    return;
+    return '/praktikan/riwayat-pembayaran';
+  }
+
+  return null;
+}
+
+function navigateFromNotification(
+  data: Record<string, unknown> | undefined,
+  router: ReturnType<typeof useRouter>,
+) {
+  const url = resolveNotificationUrl(data);
+  if (!url) return;
+  try {
+    router.push(url as any);
+  } catch (error) {
+    console.warn('Gagal menavigasi ke url notifikasi:', url, error);
   }
 }
 
@@ -74,6 +76,8 @@ export function useNotifications() {
 
   const previousUidRef = useRef<string | null>(null);
   const handledResponseIdRef = useRef<string | null>(null);
+  const pendingNavigationRef = useRef<Record<string, unknown> | null>(null);
+  const isActiveRef = useRef(false);
 
   const checkStatus = useCallback(async () => {
     const current = await getNotificationPermissionStatus();
@@ -122,24 +126,47 @@ export function useNotifications() {
     previousUidRef.current = currentUid;
   }, [checkStatus, phase, user]);
 
+  // Flush cold-start notification navigation once the user session becomes active.
+  useEffect(() => {
+    const active = phase === 'active' && !!user;
+    isActiveRef.current = active;
+    if (active && pendingNavigationRef.current) {
+      const pending = pendingNavigationRef.current;
+      pendingNavigationRef.current = null;
+      const timer = setTimeout(() => {
+        navigateFromNotification(pending, router);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+  }, [phase, router, user]);
+
   // Listener interaksi notifikasi (saat foreground, background tap, dan cold start).
   useEffect(() => {
     const notifications = getNotificationsModule();
     if (!notifications) return;
+
+    function dispatchOrQueue(data: Record<string, unknown> | undefined) {
+      if (!data) return;
+      if (isActiveRef.current) {
+        navigateFromNotification(data, router);
+      } else {
+        pendingNavigationRef.current = data;
+      }
+    }
 
     // 1. Tangani cold start (aplikasi dibuka dari kondisi mati lewat tap notifikasi).
     void notifications.getLastNotificationResponseAsync().then((response) => {
       if (response && response.notification.request.identifier !== handledResponseIdRef.current) {
         handledResponseIdRef.current = response.notification.request.identifier;
         const data = response.notification.request.content.data as Record<string, unknown>;
-        navigateFromNotification(data, router);
+        dispatchOrQueue(data);
       }
     });
 
     // 2. Listener tap notifikasi saat aplikasi di background atau minimised.
     const responseSub = notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data as Record<string, unknown>;
-      navigateFromNotification(data, router);
+      dispatchOrQueue(data);
     });
 
     // 3. Listener notifikasi diterima saat aplikasi di foreground.

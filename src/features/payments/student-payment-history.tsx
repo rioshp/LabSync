@@ -127,10 +127,10 @@ export function StudentPaymentHistoryScreen() {
               <Text
                 style={
                   badge.tone === 'dark'
-                    ? ui.badge
+                    ? ui.badgeSuccess
                     : badge.tone === 'danger'
                       ? ui.badgeDanger
-                      : ui.badgeSoft
+                      : ui.badgeWarning
                 }
               >
                 {badge.label}
