@@ -31,6 +31,9 @@ function RootNavigator() {
             <Stack.Screen name="asisten/sesi" />
           </Stack.Protected>
           <Stack.Protected guard={role === 'aslab'}>
+            <Stack.Screen name="aslab/ruangan-lab" />
+            <Stack.Screen name="aslab/mata-kuliah" />
+            <Stack.Screen name="aslab/kelas-list" />
             <Stack.Screen name="aslab/policy" />
             <Stack.Screen name="aslab/lab-form" />
             <Stack.Screen name="aslab/course-form" />
@@ -39,6 +42,7 @@ function RootNavigator() {
             <Stack.Screen name="aslab/bulk-kelas" />
             <Stack.Screen name="aslab/bulk-praktikan" />
             <Stack.Screen name="aslab/bulk-asprak" />
+            <Stack.Screen name="aslab/sesi-detail" />
           </Stack.Protected>
           <Stack.Protected guard={role === 'praktikan'}>
             <Stack.Screen name="praktikan/kelas-detail" />

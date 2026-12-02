@@ -102,6 +102,9 @@ test('the root stack protects tabs and details by account phase and role', () =>
   assert.deepEqual(rootScreens({ user, phase: 'active', role: 'aslab' }), [
     'index',
     '(tabs)',
+    'aslab/ruangan-lab',
+    'aslab/mata-kuliah',
+    'aslab/kelas-list',
     'aslab/policy',
     'aslab/lab-form',
     'aslab/course-form',
@@ -110,6 +113,7 @@ test('the root stack protects tabs and details by account phase and role', () =>
     'aslab/bulk-kelas',
     'aslab/bulk-praktikan',
     'aslab/bulk-asprak',
+    'aslab/sesi-detail',
   ]);
   assert.deepEqual(rootScreens({ user, phase: 'active', role: 'praktikan' }), [
     'index',
@@ -395,6 +399,7 @@ test('session detail opens the selected tab and loads data only for that tab', (
       },
       '@/hooks/useAuth': { useAuth: () => ({ user: { uid: 'asisten' }, role: 'asisten' }) },
       '@/lib/mutations': {},
+      '@/features/dashboard/period': { formatRupiah: (n) => `Rp ${n}` },
       '@/features/academic/useAcademic': {
         useAssistantClasses: () => data([]),
         useClassRoster: () => data([]),
@@ -510,6 +515,8 @@ test('an enrolled student opens the dedicated check-in page before attendance or
     '@/constants/theme': { BrandColors: {}, SessionStatusStyles: { open: { label: 'Dibuka' } } },
     '@/hooks/useAuth': { useAuth: () => ({ user: { uid: 'praktikan-a' }, role: 'praktikan' }) },
     '@/lib/mutations': {},
+    '@/lib/practicum-policy': { PRACTICUM_POLICY_PATH: 'settings/practicumPolicy' },
+    '@/features/dashboard/period': { formatRupiah: (n) => `Rp ${n}` },
     './data': {
       useLive: (_uid, source) => {
         if (source) reads.push(source);
@@ -528,6 +535,7 @@ test('an enrolled student opens the dedicated check-in page before attendance or
       ['doc', 'sessions/sesi-a'],
       ['doc', 'attendances/sesi-a~praktikan-a'],
       ['doc', 'permits/sesi-a~praktikan-a'],
+      ['doc', 'settings/practicumPolicy'],
     ],
   );
   nodes.find(({ props }) => props.title === 'Presensi sekarang').props.onPress();

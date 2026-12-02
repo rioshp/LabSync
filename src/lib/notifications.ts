@@ -195,3 +195,46 @@ export async function openNotificationSettings(): Promise<void> {
     console.warn('Gagal membuka pengaturan notifikasi:', error);
   }
 }
+
+export async function notifyFineCreatedLocal({
+  fineId,
+  moduleTitle,
+  className,
+  amount,
+}: {
+  fineId: string;
+  moduleTitle: string;
+  className: string;
+  amount: number;
+}): Promise<boolean> {
+  if (!isNotificationSupported()) return false;
+  const notifications = getNotificationsModule();
+  if (!notifications) return false;
+
+  try {
+    const status = await getNotificationPermissionStatus();
+    if (status !== 'granted') return false;
+    await setupNotificationChannel();
+    const formattedAmount = String(Math.max(0, Math.round(amount))).replace(
+      /\B(?=(\d{3})+(?!\d))/g,
+      '.',
+    );
+    await notifications.scheduleNotificationAsync({
+      content: {
+        title: 'Tagihan Denda Keterlambatan',
+        body: `Kamu tercatat terlambat pada sesi ${moduleTitle} (${className}). Denda sebesar Rp${formattedAmount} perlu diselesaikan.`,
+        sound: 'default',
+        data: {
+          type: 'fine_created',
+          fineId,
+          url: `/praktikan/tagihan-detail?fineId=${encodeURIComponent(fineId)}`,
+        },
+      },
+      trigger: null,
+    });
+    return true;
+  } catch (error) {
+    console.warn('Gagal menjadwalkan notifikasi denda lokal:', error);
+    return false;
+  }
+}

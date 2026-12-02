@@ -1,13 +1,9 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { AuthButton, AuthError } from '@/components/auth-screen';
-import { Card, Confirm, Feedback, Page, styles } from '@/features/participation/ui';
-import { mutate } from '@/lib/mutations';
-import { lookupStaff, transferMaster, type Staff } from '@/lib/staff';
-import { sortByName, useManagement } from './management-data';
-import { OptionPicker, useManagementAction } from './management-ui';
+import { AuthButton } from '@/components/auth-screen';
+import { BrandColors } from '@/constants/theme';
+import { Card, Page, styles } from '@/features/participation/ui';
 
 type Item = { id: string; name: string; status: 'active' | 'archived' };
 type ManageKind = 'labs' | 'courses' | 'classes';
@@ -170,3 +166,37 @@ export default function AslabManagement() {
     </Page>
   );
 }
+
+const local = StyleSheet.create({
+  list: {
+    gap: 10,
+  },
+  menuRow: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    backgroundColor: BrandColors.pageBackground,
+  },
+  menuText: {
+    flex: 1,
+    gap: 2,
+  },
+  menuTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: BrandColors.ink,
+  },
+  chevron: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: BrandColors.muted,
+    lineHeight: 24,
+  },
+});

@@ -1,1 +1,1 @@
-export { AslabHome as default } from '@/features/academic/sprint-four-entry';
+export { AslabDashboard as default } from '@/features/dashboard/aslab-dashboard';

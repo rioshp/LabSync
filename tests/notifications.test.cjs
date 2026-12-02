@@ -264,3 +264,40 @@ test('notifyPermitDecided sends approval or rejection notification to student', 
     globalThis.fetch = originalFetch;
   }
 });
+
+test('notifyFineCreatedLocal schedules an instant local notification for fine_created', async () => {
+  const scheduled = [];
+  const { notifyFineCreatedLocal } = loadTypeScript('src/lib/notifications.ts', {
+    'expo-constants': { default: { expoConfig: {} } },
+    'expo-device': { isDevice: true },
+    'expo-linking': {},
+    'react-native': { Platform: { OS: 'android' } },
+    'expo-notifications': {
+      AndroidImportance: { HIGH: 4 },
+      setNotificationHandler: () => {},
+      setNotificationChannelAsync: async () => {},
+      getPermissionsAsync: async () => ({ granted: true }),
+      scheduleNotificationAsync: async (payload) => {
+        scheduled.push(payload);
+      },
+    },
+  });
+
+  const ok = await notifyFineCreatedLocal({
+    fineId: 'ses1~stu1',
+    moduleTitle: 'Modul 4 UI',
+    className: 'PPK C1',
+    amount: 10000,
+  });
+
+  assert.equal(ok, true);
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0].trigger, null);
+  assert.equal(scheduled[0].content.title, 'Tagihan Denda Keterlambatan');
+  assert.match(scheduled[0].content.body, /Modul 4 UI/);
+  assert.match(scheduled[0].content.body, /PPK C1/);
+  assert.match(scheduled[0].content.body, /Rp10\.000/);
+  assert.equal(scheduled[0].content.data.type, 'fine_created');
+  assert.equal(scheduled[0].content.data.fineId, 'ses1~stu1');
+  assert.equal(scheduled[0].content.data.url, '/praktikan/tagihan-detail?fineId=ses1~stu1');
+});

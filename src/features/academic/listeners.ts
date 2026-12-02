@@ -125,6 +125,10 @@ export function parseEnrollment(id: string, data: Record<string, unknown>): Enro
 }
 
 export function parseAttendance(id: string, data: Record<string, unknown>): AttendanceRecord {
+  const attendanceStatus =
+    data.attendanceStatus === 'late' || data.attendanceStatus === 'on_time'
+      ? data.attendanceStatus
+      : undefined;
   return {
     id,
     studentUid: stringField(data, 'studentUid'),
