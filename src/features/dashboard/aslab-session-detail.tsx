@@ -37,29 +37,27 @@ export function AslabSessionDetail() {
   );
   const attendancesState = useLive<SessionAttendanceItem[]>(
     uid,
-    uid && session?.classId && sessionId
+    uid && sessionId
       ? {
           kind: 'list',
           path: 'attendances',
           filters: [
-            { field: 'classId', value: session.classId },
+            { field: 'aslabUid', value: uid },
             { field: 'sessionId', value: sessionId },
           ],
-          order: 'checkedInAt',
         }
       : null,
   );
   const permitsState = useLive<Permit[]>(
     uid,
-    uid && session?.classId && sessionId
+    uid && sessionId
       ? {
           kind: 'list',
           path: 'permits',
           filters: [
-            { field: 'classId', value: session.classId },
+            { field: 'aslabUid', value: uid },
             { field: 'sessionId', value: sessionId },
           ],
-          order: 'submittedAt',
         }
       : null,
   );
@@ -68,8 +66,12 @@ export function AslabSessionDetail() {
   const error = sessionState.error ?? classState.error ?? attendancesState.error ?? permitsState.error;
   const offline = sessionState.offline || attendancesState.offline || permitsState.offline;
 
-  const attendances = attendancesState.data ?? [];
-  const permits = permitsState.data ?? [];
+  const attendances = [...(attendancesState.data ?? [])].sort(
+    (a, b) => (b.checkedInAt?.toMillis?.() ?? 0) - (a.checkedInAt?.toMillis?.() ?? 0),
+  );
+  const permits = [...(permitsState.data ?? [])].sort(
+    (a, b) => (b.submittedAt?.toMillis?.() ?? 0) - (a.submittedAt?.toMillis?.() ?? 0),
+  );
   const onTimeCount = attendances.filter((a) => a.attendanceStatus !== 'late').length;
   const lateCount = attendances.filter((a) => a.attendanceStatus === 'late').length;
   const approvedPermits = permits.filter((p) => p.status === 'approved').length;

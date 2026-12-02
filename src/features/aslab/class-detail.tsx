@@ -6,8 +6,6 @@ import { Text, View } from 'react-native';
 import { AuthButton, AuthError, AuthField } from '@/components/auth-screen';
 import { SessionStatusStyles } from '@/constants/theme';
 import { formatDateTime } from '@/features/academic/time';
-import { parseAcademicSession } from '@/features/academic/listeners';
-import { SessionScheduleForm } from '@/features/academic/session-schedule-form';
 import { useLive, type Session } from '@/features/participation/data';
 import { Card, Confirm, Feedback, Page, styles } from '@/features/participation/ui';
 import type { ManagedClass } from '@/lib/classes';
@@ -484,9 +482,6 @@ function Assistants({ uid, classroom, targets, ask, notify }: RosterProps & { ui
 
 function Sessions({ uid, classroom }: { uid: string; classroom: ManagedClass }) {
   const [attempt, setAttempt] = useState(0);
-  const [form, setForm] = useState<(Session & { id: string }) | 'new' | null>(null);
-  const [cancel, setCancel] = useState<(Session & { id: string }) | null>(null);
-  const action = useManagementAction();
   const sessions = useLive<(Session & { id: string })[]>(
     uid,
     {
@@ -499,11 +494,10 @@ function Sessions({ uid, classroom }: { uid: string; classroom: ManagedClass }) 
     },
     attempt,
   );
-  const writable = classroom.status === 'active' && !form && !sessions.offline && !sessions.error;
   return (
     <Card title="Sesi kelas">
+      <Text style={styles.muted}>Pengelolaan jadwal dan pelaksanaan sesi dilakukan oleh Asprak.</Text>
       <Feedback {...sessions} retry={() => setAttempt((previous) => previous + 1)} />
-      {writable ? <AuthButton title="Sesi baru" onPress={() => setForm('new')} /> : null}
       {sessions.data?.length === 0 ? <Text style={styles.muted}>Belum ada sesi.</Text> : null}
       {[...(sessions.data ?? [])]
         .sort((a, b) => a.startsAt.toMillis() - b.startsAt.toMillis())
@@ -520,54 +514,8 @@ function Sessions({ uid, classroom }: { uid: string; classroom: ManagedClass }) 
                 {session.excusedCount ?? '–'} izin
               </Text>
             ) : null}
-            {writable && session.status === 'scheduled' ? (
-              <>
-                <AuthButton
-                  title="Ubah jadwal"
-                  variant="outline"
-                  onPress={() => setForm(session)}
-                />
-                <AuthButton
-                  title="Batalkan sesi"
-                  variant="danger"
-                  onPress={() => setCancel(session)}
-                />
-              </>
-            ) : null}
           </View>
         ))}
-      {form ? (
-        <Card title={form === 'new' ? 'Sesi baru' : 'Edit Jadwal Sesi'}>
-          <SessionScheduleForm
-            classInfo={classroom}
-            session={form === 'new' ? undefined : parseAcademicSession(form.id, form, classroom)}
-            onClose={() => setForm(null)}
-          />
-        </Card>
-      ) : null}
-      {cancel ? (
-        <Confirm
-          title="Batalkan sesi?"
-          subtitle={cancel.moduleTitle}
-          danger
-          onCancel={() => {
-            if (!action.busy) setCancel(null);
-          }}
-        >
-          <AuthError message={action.error} />
-          <AuthButton
-            title="Batalkan sesi"
-            variant="danger"
-            busy={action.busy}
-            onPress={async () => {
-              const done = await action.run(() =>
-                mutate('cancelSession', { classId: classroom.id, sessionId: cancel.id }),
-              );
-              if (done) setCancel(null);
-            }}
-          />
-        </Confirm>
-      ) : null}
     </Card>
   );
 }

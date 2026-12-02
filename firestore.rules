@@ -328,7 +328,7 @@ service cloud.firestore {
         && ownCreateId(classId) && validNewClass(request.resource.data);
       allow update: if ownsAsAslab(resource.data.aslabUid)
         && validOwnerUpdate(resource.data, request.resource.data);
-      allow update: if classOperator(resource.data)
+      allow update: if assignedClass(resource.data)
         && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'unfinishedSessionCount', 'openSessionCount', 'lastSessionChangeId', 'updatedAt'])
@@ -353,7 +353,7 @@ service cloud.firestore {
       }
       function validNewSession(data) {
         let parent = get(classPath(data.classId)).data;
-        return parent.status == 'active' && classOperator(parent)
+        return parent.status == 'active' && assignedClass(parent)
           && data.keys().hasOnly(['classId', 'courseId', 'aslabUid', 'assistantUid', 'moduleTitle',
             'room', 'startsAt', 'endsAt', 'status', 'openedAt', 'closedAt', 'cancelledAt',
             'openedBy', 'closedBy', 'pendingPermitCount', 'createdAt', 'updatedAt', 'labId', 'recap'])
@@ -379,7 +379,7 @@ service cloud.firestore {
       function validSessionUpdate(before, after) {
         let parent = get(classPath(before.classId)).data;
         let changed = after.diff(before).affectedKeys();
-        return parent.status == 'active' && classOperator(parent) && after.updatedAt == request.time && (
+        return parent.status == 'active' && assignedClass(parent) && after.updatedAt == request.time && (
           (before.status == 'scheduled'
             && changed.hasOnly(['moduleTitle', 'room', 'startsAt', 'endsAt', 'labId', 'updatedAt'])
             && validSchedule(after, parent.get('labId', null)))
@@ -437,7 +437,7 @@ service cloud.firestore {
       }
       allow read: if ownsAsAslab(resource.data.aslabUid)
         || canReadClassSessions(resource.data.classId);
-      allow get: if (resource == null && ownCreateId(sessionId) && (hasRole('aslab') || hasRole('asisten')))
+      allow get: if (resource == null && ownCreateId(sessionId) && hasRole('asisten'))
         || (hasRole('praktikan') && hasAttendanceForSession(resource.data.classId, sessionId));
       allow create: if ownCreateId(sessionId) && validNewSession(request.resource.data)
         && pairedLabSchedule(request.resource.data);
@@ -776,9 +776,9 @@ service cloud.firestore {
 
     match /labSchedules/{sessionId} {
       allow read: if activeUser();
-      allow create: if classOperator(get(classPath(request.resource.data.classId)).data)
+      allow create: if assignedClass(get(classPath(request.resource.data.classId)).data)
         && validLabSchedule(request.resource.data, sessionId);
-      allow update: if classOperator(get(classPath(resource.data.classId)).data)
+      allow update: if assignedClass(get(classPath(resource.data.classId)).data)
         && request.resource.data.classId == resource.data.classId
         && request.resource.data.assistantUid == resource.data.assistantUid
         && validLabSchedule(request.resource.data, sessionId);
