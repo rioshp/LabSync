@@ -311,7 +311,15 @@ test('Expo Router resolves actual screen files without obsolete demo routes', ()
   );
 
   assert.equal(leaf('/profil'), 'profil');
-  for (const name of ['lab-form', 'course-form', 'class-form', 'class-detail', 'bulk-kelas', 'bulk-praktikan', 'bulk-asprak']) {
+  for (const name of [
+    'lab-form',
+    'course-form',
+    'class-form',
+    'class-detail',
+    'bulk-kelas',
+    'bulk-praktikan',
+    'bulk-asprak',
+  ]) {
     assert.equal(leaf('/aslab/' + name), 'aslab/' + name);
   }
   assert.notEqual(leaf('/asisten-sesi'), 'asisten-sesi');
@@ -393,6 +401,8 @@ test('session detail opens the selected tab and loads data only for that tab', (
       '@/lib/mutations': {},
       '@/features/dashboard/period': { formatRupiah: (n) => `Rp ${n}` },
       '@/features/academic/useAcademic': {
+        useAssistantClasses: () => data([]),
+        useClassRoster: () => data([]),
         useAssistantSession: (classId, sessionId) => {
           assert.deepEqual([classId, sessionId], ['basis-data', 'query']);
           return data(session);
@@ -414,10 +424,10 @@ test('session detail opens the selected tab and loads data only for that tab', (
           });
         },
       },
-      '@/features/academic/time': {
-        formatSessionRange: () => '09.00–11.00',
-        formatDateTime: () => '09.00',
+      '@/features/participation/data': {
+        useLive: () => ({ data: [], loading: false, error: null }),
       },
+      './session-schedule-form': { SessionScheduleForm: 'session-schedule-form' },
       './assistant-session.styles': { styles: {} },
     },
   );

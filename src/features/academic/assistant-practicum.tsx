@@ -3,10 +3,9 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { LabSelect } from '@/features/labs/lab-select';
 import { AuthButton } from '@/components/auth-screen';
 import {
   BottomSheetModal,
@@ -17,12 +16,8 @@ import {
 } from '@/components/labsync-brand';
 import { BrandColors, SessionStatusStyles } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
-import { mutationError, mutate, newRequestId } from '@/lib/mutations';
-import {
-  classLocalDateTime,
-  formatSessionRange,
-  zonedDateTimeToEpochMs,
-} from '@/features/academic/time';
+import { mutationError, mutate } from '@/lib/mutations';
+import { formatSessionRange } from '@/features/academic/time';
 import type { AcademicClass, AcademicSession } from '@/features/academic/types';
 import {
   useAssistantClasses,
@@ -30,43 +25,22 @@ import {
   useClassSessions,
 } from '@/features/academic/useAcademic';
 
-import { DatePickerField, TimePickerField, TimePickerPanel } from './date-time-pickers';
+import { SessionScheduleForm } from './session-schedule-form';
 import { styles } from './assistant-practicum.styles';
 
 const ARROW_BACK_LIGHT = require('../../../assets/images/arrow-back-light.svg');
-
-type Draft = {
-  moduleTitle: string;
-  room: string;
-  labId: string;
-  date: string;
-  endDate: string;
-  startTime: string;
-  endTime: string;
-  requestId: string;
-};
 
 type Dialog =
   | { kind: 'session'; classInfo: AcademicClass; item?: AcademicSession }
   | {
       kind: 'confirm';
+      classId: string;
       title: string;
       message: string;
       label: string;
       destructive: boolean;
       onConfirm: () => Promise<void>;
     };
-
-const EMPTY_DRAFT: Draft = {
-  moduleTitle: '',
-  room: '',
-  labId: '',
-  date: '',
-  endDate: '',
-  startTime: '',
-  endTime: '',
-  requestId: '',
-};
 
 function formatStartDate(session: AcademicSession) {
   try {
@@ -101,12 +75,12 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
   const selectedClass = classDetail ? (classes.find((item) => item.id === classId) ?? null) : null;
   const rosterState = useClassRoster(uid, selectedClass?.id ?? null);
   const sessionsState = useClassSessions(selectedClass);
-  const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
-  const [activeTimePicker, setActiveTimePicker] = useState<'start' | 'end' | null>(null);
+  const [pendingDialog, setDialog] = useState<Dialog | null>(null);
+  const dialogClassId =
+    pendingDialog?.kind === 'session' ? pendingDialog.classInfo.id : pendingDialog?.classId;
+  const dialog = selectedClass && selectedClass.id === dialogClassId ? pendingDialog : null;
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const formLock = useRef(false);
   const confirmLock = useRef(false);
 
   function openClass(targetClassId: string) {
@@ -121,25 +95,11 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
   }
 
   function openSessionForm(classInfo: AcademicClass, item?: AcademicSession) {
-    const todayDate = classLocalDateTime(new Date(), classInfo.timeZone).date;
-    const defaultDate = item?.date ?? todayDate;
-    setDraft({
-      ...EMPTY_DRAFT,
-      moduleTitle: item?.module ?? '',
-      room: item?.room ?? classInfo.labName ?? '',
-      labId: classInfo.labId ?? item?.labId ?? '',
-      date: defaultDate,
-      endDate: defaultDate,
-      startTime: item?.startTime ?? '08:00',
-      endTime: item?.endTime ?? '10:00',
-      requestId: newRequestId(),
-    });
-    setActiveTimePicker(null);
-    setDialogError(null);
     setDialog({ kind: 'session', classInfo, item });
   }
 
   function askForConfirmation(
+    targetClassId: string,
     title: string,
     message: string,
     label: string,
@@ -147,11 +107,20 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
     destructive = true,
   ) {
     setDialogError(null);
-    setDialog({ kind: 'confirm', title, message, label, onConfirm, destructive });
+    setDialog({
+      kind: 'confirm',
+      classId: targetClassId,
+      title,
+      message,
+      label,
+      onConfirm,
+      destructive,
+    });
   }
 
   function requestCancelSession(item: AcademicSession) {
     askForConfirmation(
+      item.classId,
       'Batalkan sesi?',
       `${item.module} pada ${formatSessionRange(item)} akan ditandai dibatalkan.`,
       'Batalkan sesi',
@@ -159,42 +128,6 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
         await mutate('cancelSession', { classId: item.classId, sessionId: item.id });
       },
     );
-  }
-
-  async function submitForm() {
-    if (!dialog || dialog.kind === 'confirm' || formLock.current) return;
-    formLock.current = true;
-    setDialogError(null);
-    setBusy(true);
-    try {
-      if (!draft.labId.trim()) throw new Error('Pilih laboratorium terlebih dahulu.');
-      const { moduleTitle, room } = draft;
-      const startsAt = zonedDateTimeToEpochMs(
-        draft.date,
-        draft.startTime,
-        dialog.classInfo.timeZone,
-      );
-      const endsAt = zonedDateTimeToEpochMs(draft.date, draft.endTime, dialog.classInfo.timeZone);
-      const schedule = {
-        classId: dialog.classInfo.id,
-        moduleTitle,
-        room,
-        startsAt,
-        endsAt,
-        labId: draft.labId,
-      };
-      if (dialog.item) {
-        await mutate('updateSession', { ...schedule, sessionId: dialog.item.id });
-      } else {
-        await mutate('createSession', { ...schedule, requestId: draft.requestId });
-      }
-      setDialog(null);
-    } catch (error) {
-      setDialogError(mutationError(error));
-    } finally {
-      formLock.current = false;
-      setBusy(false);
-    }
   }
 
   async function confirmDialog() {
@@ -220,15 +153,6 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
       </View>
     );
   }
-
-  const dialogTitle = !dialog
-    ? ''
-    : dialog.kind === 'confirm'
-      ? dialog.title
-      : dialog.item
-        ? 'Ubah sesi'
-        : 'Buat sesi baru';
-  const dialogSubtitle = dialog?.kind === 'session' ? dialog.classInfo.name : undefined;
 
   return (
     <View style={styles.screen}>
@@ -500,10 +424,20 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
         </View>
       </ScrollView>
 
+      {dialog?.kind === 'session' ? (
+        <SessionScheduleForm
+          classInfo={dialog.classInfo}
+          session={dialog.item}
+          onClose={() => setDialog(null)}
+          dialog={{
+            title: dialog.item ? 'Ubah sesi' : 'Buat sesi baru',
+            subtitle: dialog.classInfo.name,
+          }}
+        />
+      ) : null}
       <BottomSheetModal
-        visible={!!dialog}
-        title={dialogTitle}
-        subtitle={dialogSubtitle}
+        visible={dialog?.kind === 'confirm'}
+        title={dialog?.kind === 'confirm' ? dialog.title : ''}
         danger={dialog?.kind === 'confirm' && dialog.destructive}
         onClose={() => {
           if (!busy) setDialog(null);
@@ -545,97 +479,6 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
                   >
                     {dialog.label}
                   </Text>
-                )}
-              </Pressable>
-            </View>
-          </>
-        ) : dialog ? (
-          <>
-            <Field
-              label="Topik / modul"
-              value={draft.moduleTitle}
-              onChangeText={(moduleTitle) => setDraft((value) => ({ ...value, moduleTitle }))}
-              placeholder="Contoh: Pengukuran dasar"
-              maxLength={120}
-            />
-            {dialog.classInfo.labId ? (
-              <Text style={styles.formHint}>{dialog.classInfo.labName ?? draft.room}</Text>
-            ) : (
-              <LabSelect
-                labId={draft.labId}
-                onChange={(location) => setDraft((value) => ({ ...value, ...location }))}
-              />
-            )}
-            <DatePickerField
-              label="Tanggal"
-              value={draft.date}
-              onChange={(date) => {
-                setDraft((value) => ({ ...value, date, endDate: date }));
-              }}
-            />
-            <View style={styles.timeRow}>
-              <View style={styles.timeField}>
-                <TimePickerField
-                  label="Mulai"
-                  value={draft.startTime}
-                  open={activeTimePicker === 'start'}
-                  onToggle={() =>
-                    setActiveTimePicker((prev) => (prev === 'start' ? null : 'start'))
-                  }
-                />
-              </View>
-              <View style={styles.timeField}>
-                <TimePickerField
-                  label="Selesai"
-                  value={draft.endTime}
-                  open={activeTimePicker === 'end'}
-                  onToggle={() => setActiveTimePicker((prev) => (prev === 'end' ? null : 'end'))}
-                />
-              </View>
-            </View>
-            {activeTimePicker === 'start' ? (
-              <TimePickerPanel
-                title="Pilih jam mulai"
-                value={draft.startTime}
-                onChange={(startTime) => setDraft((value) => ({ ...value, startTime }))}
-                onDone={() => setActiveTimePicker(null)}
-              />
-            ) : null}
-            {activeTimePicker === 'end' ? (
-              <TimePickerPanel
-                title="Pilih jam selesai"
-                value={draft.endTime}
-                onChange={(endTime) => setDraft((value) => ({ ...value, endTime }))}
-                onDone={() => setActiveTimePicker(null)}
-              />
-            ) : null}
-            <Text style={styles.formHint}>
-              Waktu dikirim sesuai zona kelas. Sesi yang sudah dibuka tidak dapat diubah.
-            </Text>
-            {dialogError ? (
-              <Text accessibilityRole="alert" style={styles.errorText}>
-                {dialogError}
-              </Text>
-            ) : null}
-            <View style={styles.modalActions}>
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy}
-                onPress={() => setDialog(null)}
-                style={styles.cancelButton}
-              >
-                <Text style={styles.cancelButtonText}>Batal</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy}
-                onPress={() => void submitForm()}
-                style={[styles.modalConfirmPrimary, busy && styles.buttonDisabled]}
-              >
-                {busy ? (
-                  <ActivityIndicator color={BrandColors.paper} />
-                ) : (
-                  <Text style={styles.primaryButtonText}>Simpan</Text>
                 )}
               </Pressable>
             </View>
@@ -709,38 +552,6 @@ function SmallButton({
       ) : null}
       <Text style={styles.smallButtonText}>{label}</Text>
     </Pressable>
-  );
-}
-
-function Field({
-  label,
-  value,
-  onChangeText,
-  placeholder,
-  maxLength,
-  autoCapitalize,
-}: {
-  label: string;
-  value: string;
-  onChangeText: (value: string) => void;
-  placeholder?: string;
-  maxLength?: number;
-  autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
-}) {
-  return (
-    <View style={styles.fieldWrap}>
-      <Text style={styles.fieldLabel}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={BrandColors.muted}
-        maxLength={maxLength}
-        autoCapitalize={autoCapitalize}
-        style={styles.input}
-      />
-    </View>
   );
 }
 

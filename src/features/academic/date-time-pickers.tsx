@@ -247,7 +247,11 @@ export function TimePickerPanel({
       <View style={styles.timeColumns}>
         <View style={styles.timeCol}>
           <Text style={styles.timeColLabel}>Jam</Text>
-          <ScrollView style={styles.timeScroll} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.timeScroll}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator={false}
+          >
             <View style={styles.chipGrid}>
               {HOURS.map((h) => {
                 const active = h === selectedHour;
@@ -270,7 +274,11 @@ export function TimePickerPanel({
         <View style={styles.timeDivider} />
         <View style={styles.timeCol}>
           <Text style={styles.timeColLabel}>Menit</Text>
-          <ScrollView style={styles.timeScroll} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.timeScroll}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator={false}
+          >
             <View style={styles.chipGrid}>
               {MINUTES.map((m) => {
                 const active = m === selectedMinute;

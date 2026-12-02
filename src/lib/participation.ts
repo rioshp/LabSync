@@ -1,4 +1,10 @@
-import { doc, runTransaction, serverTimestamp, Timestamp } from '@react-native-firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  runTransaction,
+  serverTimestamp,
+  Timestamp,
+} from '@react-native-firebase/firestore';
 
 import { evaluateLabProximity, readCheckInLocation } from './location';
 
@@ -25,17 +31,29 @@ export async function recordParticipation(
   const attendanceRef = doc(db, 'attendances', id);
   const permitRef = doc(db, 'permits', id);
 
+  function existingCheckIn(attendance: Record<string, unknown>) {
+    if (attendance.classId !== classId || attendance.studentUid !== uid) {
+      throw new Error('Catatan kehadiran tidak cocok dengan sesi yang dipilih.');
+    }
+    const timestamp = attendance.checkedInAt;
+    return { id, checkedInAt: timestamp instanceof Timestamp ? timestamp.toMillis() : undefined };
+  }
+
+  async function readCommittedCheckIn() {
+    const snapshot = await getDocFromServer(attendanceRef).catch(() => null);
+    const attendance = snapshot?.data();
+    return attendance ? existingCheckIn(attendance) : null;
+  }
+
   let retryAsLate: boolean | undefined;
   const record = (forceLate?: boolean) =>
     runTransaction(db, async (tx) => {
       retryAsLate = undefined;
       const attendance = (await tx.get(attendanceRef)).data();
       if (attendance) {
-        if (attendance.classId !== classId || attendance.studentUid !== uid) {
-          throw new Error('Catatan kehadiran tidak cocok dengan sesi yang dipilih.');
-        }
+        const existing = existingCheckIn(attendance);
         if (submittingPermit) throw new Error('Kehadiran sudah tercatat untuk sesi ini.');
-        return { id, checkedInAt: attendance.checkedInAt?.toMillis() };
+        return existing;
       }
       const permit = (await tx.get(permitRef)).data();
       if (submittingPermit && permit) throw new Error('Izin sudah diajukan untuk sesi ini.');
@@ -145,6 +163,16 @@ export async function recordParticipation(
             updatedAt: timestamp,
           });
         }
+        if (session.recap)
+          tx.update(sessionRef, {
+            recap: {
+              ...session.recap,
+              present: session.recap.present + 1,
+              late: session.recap.late + (late ? 1 : 0),
+            },
+            lastAttendanceChangeId: id,
+            updatedAt: timestamp,
+          });
         return { id, fineId };
       }
       tx.set(permitRef, {
@@ -167,10 +195,19 @@ export async function recordParticipation(
   try {
     return await record();
   } catch (error) {
-    if (retryAsLate !== undefined && firebaseErrorCode(error) === 'permission-denied') {
-      return record(retryAsLate);
+    if (submittingPermit || firebaseErrorCode(error) !== 'permission-denied') throw error;
+    // A competing check-in can commit before rules evaluate a stale create attempt.
+    const committed = await readCommittedCheckIn();
+    if (committed) return committed;
+    if (retryAsLate === undefined) throw error;
+    try {
+      return await record(retryAsLate);
+    } catch (retryError) {
+      if (firebaseErrorCode(retryError) !== 'permission-denied') throw retryError;
+      const concurrent = await readCommittedCheckIn();
+      if (concurrent) return concurrent;
+      throw retryError;
     }
-    throw error;
   }
 }
 
@@ -185,32 +222,51 @@ export async function decidePermit(fields: Record<string, unknown>) {
   }
 
   const ref = doc(db, 'permits', id);
-  return runTransaction(db, async (tx) => {
-    const permit = (await tx.get(ref)).data();
-    if (!permit) throw new Error('Izin tidak ditemukan.');
-    if (permit.status !== 'pending') {
-      if (permit.status === decision && (permit.decisionNote ?? '') === note) {
-        return { id, status: decision };
+  let attemptedDecision = false;
+  const decide = () =>
+    runTransaction(db, async (tx) => {
+      attemptedDecision = false;
+      const permit = (await tx.get(ref)).data();
+      if (!permit) throw new Error('Izin tidak ditemukan.');
+      if (permit.status !== 'pending') {
+        if (permit.status === decision && (permit.decisionNote ?? '') === note) {
+          return { id, status: decision, changed: false };
+        }
+        throw new Error('Izin sudah diputuskan.');
       }
-      throw new Error('Izin sudah diputuskan.');
-    }
-    const sessionRef = doc(db, 'sessions', permit.sessionId);
-    const session = (await tx.get(sessionRef)).data();
-    if (!session || session.classId !== permit.classId || session.pendingPermitCount < 1)
-      throw new Error('Data izin sesi tidak cocok.');
+      const sessionRef = doc(db, 'sessions', permit.sessionId);
+      const session = (await tx.get(sessionRef)).data();
+      if (!session || session.classId !== permit.classId || session.pendingPermitCount < 1)
+        throw new Error('Data izin sesi tidak cocok.');
 
-    const timestamp = serverTimestamp();
-    tx.update(ref, {
-      status: decision,
-      decidedBy: uid,
-      decidedAt: timestamp,
-      decisionNote: note || null,
+      attemptedDecision = true;
+      const timestamp = serverTimestamp();
+      tx.update(ref, {
+        status: decision,
+        decidedBy: uid,
+        decidedAt: timestamp,
+        decisionNote: note || null,
+      });
+      tx.update(sessionRef, {
+        pendingPermitCount: session.pendingPermitCount - 1,
+        lastPermitChangeId: id,
+        ...(decision === 'approved' &&
+        session.recap &&
+        ['scheduled', 'open'].includes(session.status)
+          ? {
+              recap: { ...session.recap, excused: session.recap.excused + 1 },
+            }
+          : {}),
+        updatedAt: timestamp,
+      });
+      return { id, status: decision, changed: true };
     });
-    tx.update(sessionRef, {
-      pendingPermitCount: session.pendingPermitCount - 1,
-      lastPermitChangeId: id,
-      updatedAt: timestamp,
-    });
-    return { id, status: decision };
-  });
+
+  try {
+    return await decide();
+  } catch (error) {
+    if (!attemptedDecision || firebaseErrorCode(error) !== 'permission-denied') throw error;
+    // Closing the session or deciding another permit can invalidate the prior recap snapshot.
+    return decide();
+  }
 }

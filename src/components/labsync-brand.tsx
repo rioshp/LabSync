@@ -39,7 +39,13 @@ export function ScreenBackdrop({ variant }: { variant: keyof typeof BACKDROP_SOU
 }
 
 /** Logo CS Graph Cycle (Opsi 07) — 3 simpul segitiga terhubung, dirender dari aset SVG lokal. */
-export function CsGraphLogo({ size = 30, inverted = false }: { size?: number; inverted?: boolean }) {
+export function CsGraphLogo({
+  size = 30,
+  inverted = false,
+}: {
+  size?: number;
+  inverted?: boolean;
+}) {
   return (
     <Image
       source={inverted ? LOGO_LIGHT : LOGO_DARK}
@@ -51,7 +57,13 @@ export function CsGraphLogo({ size = 30, inverted = false }: { size?: number; in
 }
 
 /** Lockup logo + wordmark LabSync. */
-export function LabSyncLockup({ size = 28, inverted = false }: { size?: number; inverted?: boolean }) {
+export function LabSyncLockup({
+  size = 28,
+  inverted = false,
+}: {
+  size?: number;
+  inverted?: boolean;
+}) {
   const fontSize = Math.round(size * 0.6);
   const color = inverted ? BrandColors.paper : BrandColors.ink;
   return (
@@ -90,17 +102,13 @@ export function DiagonalHatchOverlay({
   size?: number;
   inline?: boolean;
 }) {
-  const stripeColor =
-    tone === 'danger' ? 'rgba(220, 38, 38, 0.16)' : 'rgba(24, 24, 27, 0.10)';
+  const stripeColor = tone === 'danger' ? 'rgba(220, 38, 38, 0.16)' : 'rgba(24, 24, 27, 0.10)';
   const count = Math.max(8, Math.ceil(size / 5));
   return (
     <View
       pointerEvents="none"
       accessible={false}
-      style={[
-        inline ? styles.hatchInline : styles.hatchWrap,
-        { width: size, height: size },
-      ]}
+      style={[inline ? styles.hatchInline : styles.hatchWrap, { width: size, height: size }]}
     >
       <View style={[styles.hatchInner, { width: size * 2, height: size * 2 }]}>
         {Array.from({ length: count }).map((_, idx) => (

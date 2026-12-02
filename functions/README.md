@@ -16,56 +16,24 @@ node functions/scripts/profile.cjs syncEmails
 
 CLI menyimpan email Auth dalam huruf kecil. Backfill dapat diulang dan hanya mengisi email staf yang kosong. Konversi praktikan ditolak bila akun sudah punya catatan akademik. Untuk mengubah status profil, jalankan `profile.cjs setAccountStatus <uid> <disabled|active>`.
 
-## Migrasi sesi dan data lama Sprint 4
+## Data uji demo
 
-Gunakan identitas operator dan proyek dev/demo yang telah disetujui. Berhentikan penulisan dari versi lama selama cutover. Siapkan file mapping JSON di luar repo, misalnya:
+Gunakan Application Default Credentials pada proyek Firebase khusus dev/demo. Perintah pertama memeriksa data. Perintah kedua membuat akun dan fixture yang masih kurang. Pengulangan seed mempertahankan data yang sudah ada.
 
-```json
-{
-  "defaultAslabUid": "uid-aslab",
-  "labs": { "lab-lama": { "aslabUid": "uid-aslab" } },
-  "courses": { "praktikum-lama": { "id": "uid-aslab~ppk", "aslabUid": "uid-aslab" } },
-  "newCourses": { "uid-aslab~ppk": { "name": "PPK", "code": "PPK" } },
-  "classes": {
-    "kelas-lama": {
-      "aslabUid": "uid-aslab",
-      "courseId": "uid-aslab~ppk",
-      "labId": "lab-lama",
-      "asprakUids": ["uid-asprak"]
-    }
-  },
-  "sessions": { "sesi-lama": { "labId": "lab-lama" } }
-}
-```
+| Peran     | Email demo                                                             |
+| --------- | ---------------------------------------------------------------------- |
+| Aslab     | `aslab@labsync.test`                                                   |
+| Asprak    | `asprak1@labsync.test`, `asprak2@labsync.test`, `asprak3@labsync.test` |
+| Praktikan | `mhs1@labsync.test`, `mhs2@labsync.test`, `mhs3@labsync.test`          |
 
-Untuk migrasi opsional, isi `classes.<classId>.asprakUids` bila kelas harus punya Asprak sejak cutover. Field `assistantUid` tidak menambahkan penugasan.
-
-`sessions` memberi mapping eksplisit untuk ruangan sesi aktif yang perlu disesuaikan dengan ruangan kelas. Dokumen tertaut mempertahankan ID sesi. Dokumen historis mempertahankan catatan dan snapshot presensi. Policy global disemai hanya jika belum ada.
+Password bersama adalah `LabSync!`. Asprak 1 dan 2 serta Praktikan 1 berada di PPK C1. Asprak 3 serta Praktikan 2 dan 3 berada di PPK C2.
 
 ```sh
-node functions/scripts/migrate-sprint4.cjs plan --project "$GOOGLE_CLOUD_PROJECT" --mapping "$MIGRATION_MAPPING" --manifest "$MIGRATION_MANIFEST"
-node functions/scripts/migrate-sprint4.cjs apply --project "$GOOGLE_CLOUD_PROJECT" --manifest "$MIGRATION_MANIFEST"
-node functions/scripts/migrate-sprint4.cjs verify --project "$GOOGLE_CLOUD_PROJECT" --manifest "$MIGRATION_MANIFEST"
+node functions/scripts/seed-demo.cjs --project "$FIREBASE_DEV_PROJECT_ID"
+node functions/scripts/seed-demo.cjs --project "$FIREBASE_DEV_PROJECT_ID" --apply --confirm-project "$FIREBASE_DEV_PROJECT_ID"
 ```
 
-Periksa konflik sebelum `apply`. `MIGRATION_MANIFEST` menunjuk file baru. Simpan file tersebut di tempat terbatas karena memuat snapshot Firestore untuk verifikasi dan rollback. `apply` aman diulang dengan manifest yang sama selama sumber belum berubah.
-
-Setelah hasil verifikasi, uji akses tiga peran pada proyek pengujian yang disetujui. Sebelum membuka kembali penulisan reguler, jalankan `cleanup` untuk menghapus hanya path legacy pada manifest. Jika harus rollback saat cutover, `restore` mengembalikan snapshot lama dan menolak menimpa perubahan yang dibuat setelah migrasi. Keduanya memakai `--project`, `--manifest`, dan `--confirm-project` dengan ID yang sama. Sesuaikan rules dan versi aplikasi bersama rollback.
-
-```sh
-node functions/scripts/migrate-sprint4.cjs cleanup --project "$GOOGLE_CLOUD_PROJECT" --manifest "$MIGRATION_MANIFEST" --confirm-project "$GOOGLE_CLOUD_PROJECT"
-```
-
-## Data uji Sprint 4
-
-Gunakan Application Default Credentials dan proyek dev/demo yang disetujui. Perintah pertama memeriksa data, perintah kedua membuat fixture yang masih kurang. Seed dapat dijalankan ulang dan mempertahankan dokumen yang sudah ada. Fixture memakai email `aslab1@labsync.test`, `aslab2@labsync.test`, `asprak1` sampai `asprak3`, dan `praktikan1` sampai `praktikan2` pada domain yang sama. File `DEMO_LOGIN_FILE` menyimpan password per email dan bisa dipakai ulang jika proses terputus. Simpan file itu di luar repo.
-
-```sh
-node functions/scripts/seed-sprint4.cjs --project "$FIREBASE_DEV_PROJECT_ID"
-node functions/scripts/seed-sprint4.cjs --project "$FIREBASE_DEV_PROJECT_ID" --apply --confirm-project "$FIREBASE_DEV_PROJECT_ID" --credentials-file "$DEMO_LOGIN_FILE"
-```
-
-Untuk mengganti email seed versi lama dan password pada akun yang sudah ada, tambahkan `--reset-demo-login`. Gunakan path file baru untuk membuat password baru. UID akun dan rujukan kelas tetap sama.
+Tambahkan `--credentials-file "$DEMO_LOGIN_FILE"` jika perlu menyimpan login. Pakai path baru untuk membuat file login dengan konfigurasi ini. File yang sudah ada harus memuat satu password yang sama untuk ketujuh email. Untuk memulihkan email dan password akun demo versi ini, jalankan seed dengan `--reset-demo-login`.
 
 ## Alih kelola kelas
 
@@ -77,3 +45,34 @@ node functions/scripts/transfer-aslab.cjs --project "$FIREBASE_DEV_PROJECT_ID" -
 ```
 
 `npm test --prefix functions` menguji model dan skrip operator dengan data tiruan. `npm run check --prefix functions` memeriksa sintaks CLI.
+
+## Mulai ulang proyek demo
+
+Gunakan proyek dev/demo yang kosong atau lakukan reset pada proyek yang sudah disetujui. Hentikan aktivitas di aplikasi sebelum reset. Perintah berikut menghapus dokumen dan subkoleksi di database Firestore default. Periksa ID proyek pada prompt sebelum menyetujui penghapusan.
+
+```sh
+firebase firestore:delete --all-collections --project "$FIREBASE_DEV_PROJECT_ID"
+```
+
+Kelola akun lama secara terpisah di Firebase Authentication sesuai cakupan reset. Akun lama yang memakai alamat demo harus dihapus dari Auth sebelum alamatnya dipakai seeder. Jika ada akun yang dipertahankan, identitas Auth masih bisa masuk tetapi profil aplikasi perlu dibuat kembali. Provisioning staf dijelaskan di bagian profil akun di atas.
+
+Setelah pembersihan, tunggu indeks siap. Jalankan dry-run dan perintah seed dari bagian [Data uji demo](#data-uji-demo), lalu uji akses tiga peran dengan perintah live di bawah.
+
+## Reset fixture demo
+
+Hentikan penggunaan akun demo sampai reset selesai. Dry-run menampilkan jumlah akun dan dokumen. Reset menghapus fixture dan data praktik di dua kelas demo serta menjaga kebijakan global. Proses berhenti bila kelas lain memakai master demo, ada peserta di luar seed, atau kelas demo memiliki pembayaran. Bila penghapusan akun Auth terputus, ulangi perintah reset sebelum seed ulang.
+
+```sh
+node functions/scripts/reset-demo.cjs --project "$FIREBASE_DEV_PROJECT_ID"
+node functions/scripts/reset-demo.cjs --project "$FIREBASE_DEV_PROJECT_ID" --apply --confirm-project "$FIREBASE_DEV_PROJECT_ID"
+node functions/scripts/seed-demo.cjs --project "$FIREBASE_DEV_PROJECT_ID" --apply --confirm-project "$FIREBASE_DEV_PROJECT_ID"
+```
+
+## Uji operasional sesi langsung ke Firebase
+
+Perintah pertama memeriksa akses tiga peran dan menampilkan kesiapan rules serta seed. Setelah rules operasional sesi aktif, perintah kedua bisa menguji transaksi dengan akun demo yang tersedia. Uji transaksi membuat kelas, lab, mata kuliah, dan sesi baru berawalan `session-qa-` lalu mengarsipkannya saat selesai. Sesi seed lama bisa dibuat ulang secara terpisah dengan skrip reset. File login tetap di luar repo. Untuk proyek uji terpisah, tambahkan `--firebase-config /path/ke/google-services.json` yang cocok dengan `--project`. Jika seed memakai file login khusus, tambahkan `--credentials-file "$DEMO_LOGIN_FILE"`. Waktu listener SDK dilaporkan untuk melihat sinkronisasi dari klien pengujian.
+
+```sh
+node tests/firebase.sessions-live.cjs --project "$FIREBASE_DEV_PROJECT_ID"
+node tests/firebase.sessions-live.cjs --project "$FIREBASE_DEV_PROJECT_ID" --apply --confirm-project "$FIREBASE_DEV_PROJECT_ID"
+```

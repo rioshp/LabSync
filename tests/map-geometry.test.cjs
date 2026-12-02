@@ -39,7 +39,7 @@ test('radius fitting keeps the complete circle within the viewport at different 
     for (const viewport of [240, 320, 400]) {
       for (const radius of [10, 30, 50, 100]) {
         const zoom = geometry.zoomForRadius(latitude, radius, viewport);
-        const diameter = 2 * radius / geometry.metersPerMapPoint(latitude, zoom);
+        const diameter = (2 * radius) / geometry.metersPerMapPoint(latitude, zoom);
         assert.ok(Math.abs(diameter - (viewport - 96)) < 0.001);
       }
     }
@@ -51,5 +51,5 @@ test('radius fitting keeps the complete circle within the viewport at different 
 
 test('at unchanged camera zoom, a 10-meter radius is one fifth of a 50-meter radius', () => {
   const scale = geometry.metersPerMapPoint(-7, 17);
-  assert.ok(Math.abs((2 * 10 / scale) / (2 * 50 / scale) - 0.2) < 1e-12);
+  assert.ok(Math.abs((2 * 10) / scale / ((2 * 50) / scale) - 0.2) < 1e-12);
 });

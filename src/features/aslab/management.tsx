@@ -5,49 +5,82 @@ import { AuthButton } from '@/components/auth-screen';
 import { BrandColors } from '@/constants/theme';
 import { Card, Page, styles } from '@/features/participation/ui';
 
-const MENU_ITEMS = [
-  {
-    title: 'Ruangan lab',
-    subtitle: 'Kelola ruangan laboratorium fisik dan titik koordinat geofence',
-    route: '/aslab/ruangan-lab',
-  },
-  {
-    title: 'Mata kuliah',
-    subtitle: 'Kelola master mata kuliah yang menaungi kelas praktikum',
-    route: '/aslab/mata-kuliah',
-  },
-  {
-    title: 'Kelas praktikum',
-    subtitle: 'Kelola daftar kelas, peserta, penugasan Asprak, dan sesi',
-    route: '/aslab/kelas-list',
-  },
-  {
-    title: 'Kebijakan presensi',
-    subtitle: 'Atur radius geofence, grace period, dan nominal denda global',
-    route: '/aslab/policy',
-  },
-] as const;
+type Item = { id: string; name: string; status: 'active' | 'archived' };
+type ManageKind = 'labs' | 'courses' | 'classes';
+type Action = { item: Item; kind: ManageKind; process: 'archive' | 'transfer' };
+const title = { labs: 'Ruangan lab', courses: 'Mata kuliah', classes: 'Kelas praktikum' };
+const createRoute = {
+  labs: '/aslab/lab-form',
+  courses: '/aslab/course-form',
+  classes: '/aslab/class-form',
+} as const;
+const archiveAction = {
+  labs: 'archiveLab',
+  courses: 'archiveCourse',
+  classes: 'archiveClass',
+} as const;
+const idKey = { labs: 'labId', courses: 'courseId', classes: 'classId' } as const;
 
 export default function AslabManagement() {
+  const { uid, managedLabs, courses, classes, retry } = useManagement({
+    ownedLabs: true,
+    courses: true,
+    classes: true,
+  });
+  const [kind, setKind] = useState<ManageKind>('labs');
+  const [action, setAction] = useState<Action | null>(null);
+  const [staff, setStaff] = useState<Staff[]>([]);
+  const [newOwner, setNewOwner] = useState('');
+  const task = useManagementAction();
+
+  const source = kind === 'labs' ? managedLabs : kind === 'courses' ? courses : classes;
+  const items = source.data ?? [];
+
+  function selectAction(item: Item, process: Action['process']) {
+    setAction({ item, kind, process });
+    setNewOwner('');
+    if (process === 'transfer') {
+      setStaff([]);
+      void task.run(async () =>
+        setStaff((await lookupStaff('aslab')).filter((person) => person.uid !== uid)),
+      );
+    }
+  }
+
+  async function confirm() {
+    if (!action) return;
+    const success = await task.run(async () => {
+      if (action.process === 'archive') {
+        await mutate(archiveAction[action.kind], { [idKey[action.kind]]: action.item.id });
+      } else if (action.kind !== 'classes') {
+        await transferMaster(action.kind, action.item.id, newOwner);
+      }
+    });
+    if (success) setAction(null);
+  }
+
   return (
     <Page tabScreen backdrop="topo">
       <Card title="Pengelolaan praktikum">
-        <View style={local.list}>
-          {MENU_ITEMS.map((item) => (
-            <Pressable
-              key={item.route}
-              accessibilityRole="button"
-              onPress={() => router.push(item.route as never)}
-              style={({ pressed }) => [local.menuRow, pressed && styles.pressed]}
-            >
-              <View style={local.menuText}>
-                <Text style={local.menuTitle}>{item.title}</Text>
-                <Text style={styles.muted}>{item.subtitle}</Text>
-              </View>
-              <Text style={local.chevron}>›</Text>
-            </Pressable>
+        <View accessibilityRole="tablist" style={{ gap: 6 }}>
+          {(Object.keys(title) as ManageKind[]).map((tab) => (
+            <AuthButton
+              key={tab}
+              title={title[tab]}
+              variant={tab === kind ? 'primary' : 'outline'}
+              onPress={() => setKind(tab)}
+            />
           ))}
         </View>
+        <AuthButton
+          title={`Tambah ${title[kind].toLowerCase()}`}
+          onPress={() => router.push(createRoute[kind])}
+        />
+        <AuthButton
+          title="Kebijakan presensi"
+          variant="outline"
+          onPress={() => router.push('/aslab/policy')}
+        />
       </Card>
       <Card title="Impor CSV">
         <AuthButton
@@ -66,6 +99,70 @@ export default function AslabManagement() {
           onPress={() => router.push('/aslab/bulk-asprak')}
         />
       </Card>
+      <Feedback {...source} retry={retry} />
+      {!source.loading && !source.error && !items.length ? <Card title="Belum ada data." /> : null}
+      {sortByName<Item>(items).map((item) => (
+        <Card key={item.id} title={item.name}>
+          <Text style={styles.muted}>{item.status === 'active' ? 'Aktif' : 'Diarsipkan'}</Text>
+          {kind === 'classes' ? (
+            <AuthButton
+              title="Buka detail kelas"
+              variant="outline"
+              onPress={() =>
+                router.push({ pathname: '/aslab/class-detail', params: { id: item.id } })
+              }
+            />
+          ) : null}
+          {item.status === 'active' ? (
+            <>
+              <AuthButton
+                title="Ubah"
+                variant="outline"
+                onPress={() =>
+                  router.push({ pathname: createRoute[kind], params: { id: item.id } })
+                }
+              />
+              {kind !== 'classes' ? (
+                <AuthButton
+                  title="Alih kelola Aslab"
+                  variant="outline"
+                  onPress={() => selectAction(item, 'transfer')}
+                />
+              ) : null}
+              <AuthButton
+                title="Arsipkan"
+                variant="danger"
+                onPress={() => selectAction(item, 'archive')}
+              />
+            </>
+          ) : null}
+        </Card>
+      ))}
+      {action ? (
+        <Confirm
+          title={action.process === 'archive' ? 'Arsipkan data?' : 'Alihkan pengelolaan?'}
+          subtitle={action.item.name}
+          onCancel={() => {
+            if (!task.busy) setAction(null);
+          }}
+        >
+          {action.process === 'transfer' ? (
+            <OptionPicker
+              label="Pilih Aslab tujuan"
+              selected={newOwner}
+              onSelect={setNewOwner}
+              choices={staff.map((person) => ({ id: person.uid, label: person.displayName }))}
+            />
+          ) : null}
+          <AuthError message={task.error} />
+          <AuthButton
+            title={action.process === 'archive' ? 'Arsipkan' : 'Alihkan'}
+            busy={task.busy}
+            disabled={action.process === 'transfer' && !newOwner}
+            onPress={() => void confirm()}
+          />
+        </Confirm>
+      ) : null}
     </Page>
   );
 }

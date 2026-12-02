@@ -19,10 +19,12 @@ export async function changeCourse(
   const archiving = action === 'archiveCourse';
   const id = creating ? createId(uid, fields.requestId) : readId(fields.courseId, 'Mata kuliah');
   const ref = doc(db, 'courses', id);
-  const details = archiving ? null : {
-    name: readText(fields.name, 'Mata kuliah', 1, 100).replace(/\s+/g, ' '),
-    code: readText(fields.code ?? '', 'Kode mata kuliah', 0, 30),
-  };
+  const details = archiving
+    ? null
+    : {
+        name: readText(fields.name, 'Mata kuliah', 1, 100).replace(/\s+/g, ' '),
+        code: readText(fields.code ?? '', 'Kode mata kuliah', 0, 30),
+      };
 
   return runTransaction(db, async (tx) => {
     const existing = (await tx.get(ref)).data();
@@ -39,11 +41,17 @@ export async function changeCourse(
     const timestamp = serverTimestamp();
     if (creating) {
       tx.set(ref, {
-        ...details, aslabUid: uid, status: 'active', activeClassCount: 0,
-        createdAt: timestamp, updatedAt: timestamp, archivedAt: null,
+        ...details,
+        aslabUid: uid,
+        status: 'active',
+        activeClassCount: 0,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        archivedAt: null,
       });
     } else if (archiving) {
-      if (existing?.activeClassCount !== 0) throw new Error('Mata kuliah masih dipakai kelas aktif.');
+      if (existing?.activeClassCount !== 0)
+        throw new Error('Mata kuliah masih dipakai kelas aktif.');
       tx.update(ref, { status: 'archived', archivedAt: timestamp, updatedAt: timestamp });
     } else {
       tx.update(ref, { ...details, updatedAt: timestamp });

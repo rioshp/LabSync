@@ -94,7 +94,8 @@ export async function changeLab(
         archivedAt: null,
       });
     else if (archiving) {
-      if (existing?.activeClassCount !== 0) throw new Error('Laboratorium masih dipakai kelas aktif.');
+      if (existing?.activeClassCount !== 0)
+        throw new Error('Laboratorium masih dipakai kelas aktif.');
       tx.update(ref, { ...audit, status: 'archived', archivedAt: serverTimestamp() });
     } else tx.update(ref, { ...details, ...audit });
     return { id };

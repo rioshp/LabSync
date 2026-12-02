@@ -2,7 +2,6 @@ import {
   Timestamp,
   collection,
   doc,
-  documentId,
   onSnapshot,
   orderBy,
   query,
@@ -104,6 +103,9 @@ export function parseAcademicSession(
     endTime: end.time,
     timeZone: classInfo.timeZone,
     status,
+    ...(typeof data.presentCount === 'number' ? { presentCount: data.presentCount } : {}),
+    ...(typeof data.lateCount === 'number' ? { lateCount: data.lateCount } : {}),
+    ...(typeof data.excusedCount === 'number' ? { excusedCount: data.excusedCount } : {}),
   };
 }
 
@@ -133,10 +135,10 @@ export function parseAttendance(id: string, data: Record<string, unknown>): Atte
     studentNameSnapshot: stringField(data, 'studentNameSnapshot'),
     nimSnapshot: stringField(data, 'nimSnapshot'),
     checkedInAt: timestamp(data.checkedInAt, 'presensi'),
-    attendanceStatus,
-    lateMinutes: typeof data.lateMinutes === 'number' ? data.lateMinutes : undefined,
-    fineAmount: typeof data.fineAmount === 'number' ? data.fineAmount : undefined,
-    fineId: typeof data.fineId === 'string' ? data.fineId : null,
+    ...(data.attendanceStatus === 'on_time' || data.attendanceStatus === 'late'
+      ? { attendanceStatus: data.attendanceStatus }
+      : {}),
+    ...(typeof data.fineAmount === 'number' ? { fineAmount: data.fineAmount } : {}),
   };
 }
 
@@ -160,8 +162,8 @@ function parseReviewSummary(id: string, data?: Record<string, unknown>): ReviewS
   };
 }
 
-function assistantClassFilter(uid: string) {
-  return where('asprakUids', 'array-contains', uid);
+function assistantClassFilters(uid: string) {
+  return [where('asprakUids', 'array-contains', uid), where('status', '==', 'active')];
 }
 
 /** Watches root sessions for the classes accessible to the signed-in account. */
@@ -328,7 +330,7 @@ export function subscribeSchedule(
       onChange({ sessions: [], loading: true });
       if (role === 'asisten') {
         rootStop = onSnapshot(
-          query(collection(db, 'classes'), assistantClassFilter(uid)),
+          query(collection(db, 'classes'), ...assistantClassFilters(uid)),
           (snapshot) => {
             if (!active) return;
             try {
@@ -370,7 +372,7 @@ export function subscribeSchedule(
   return stop;
 }
 
-function watch<TSnapshot, TResult>(
+function watch<TSnapshot extends DocumentSnapshot | QuerySnapshot, TResult>(
   subscribe: (
     db: Awaited<typeof import('@/lib/firebase')>['db'],
     callback: (snapshot: TSnapshot) => void,
@@ -381,10 +383,14 @@ function watch<TSnapshot, TResult>(
   onError: (error: unknown) => void,
 ): Stop {
   let active = true;
+  let confirmed = false;
   let unsubscribe = noop;
 
   function reportError(error: unknown) {
-    if (active) onError(error);
+    if (!active) return;
+    active = false;
+    unsubscribe();
+    onError(error);
   }
 
   void import('@/lib/firebase')
@@ -394,6 +400,8 @@ function watch<TSnapshot, TResult>(
         db,
         (snapshot) => {
           if (!active) return;
+          confirmed ||= !snapshot.metadata?.fromCache;
+          if (!confirmed) return;
           try {
             onChange(select(snapshot));
           } catch (error) {
@@ -402,6 +410,7 @@ function watch<TSnapshot, TResult>(
         },
         reportError,
       );
+      if (!active) unsubscribe();
     })
     .catch(reportError);
 
@@ -419,7 +428,13 @@ function watchQuery<T>(
   onError: (error: unknown) => void,
 ): Stop {
   return watch(
-    (db, next, error) => onSnapshot(query(collection(db, path), ...constraints), next, error),
+    (db, next, error) =>
+      onSnapshot(
+        query(collection(db, path), ...constraints),
+        { includeMetadataChanges: true },
+        next,
+        error,
+      ),
     select,
     onChange,
     onError,
@@ -433,10 +448,16 @@ export function subscribeAssistantClasses(
 ): Stop {
   return watch(
     (db, next, error) =>
-      onSnapshot(query(collection(db, 'classes'), assistantClassFilter(uid)), next, error),
+      onSnapshot(
+        query(collection(db, 'classes'), ...assistantClassFilters(uid)),
+        { includeMetadataChanges: true },
+        next,
+        error,
+      ),
     (snapshot: QuerySnapshot) =>
       snapshot.docs
         .map((item) => parseAcademicClass(item.id, item.data()))
+        .filter((item) => item.status === 'active')
         .sort((a, b) => a.name.localeCompare(b.name)),
     onChange,
     onError,
@@ -482,7 +503,8 @@ export function subscribeAssistantSession(
   onError: (error: unknown) => void,
 ): Stop {
   return watch(
-    (db, next, error) => onSnapshot(doc(db, 'sessions', sessionId), next, error),
+    (db, next, error) =>
+      onSnapshot(doc(db, 'sessions', sessionId), { includeMetadataChanges: true }, next, error),
     (snapshot: DocumentSnapshot) => {
       const data = snapshot.data();
       return data?.classId === classInfo.id
@@ -519,10 +541,20 @@ export function subscribeSessionReviewSummary(
   onChange: Change<ReviewSummary>,
   onError: (error: unknown) => void,
 ): Stop {
-  return watchQuery(
-    'reviewSummaries',
-    [where('classId', '==', classId), where(documentId(), '==', sessionId)],
-    (snapshot) => parseReviewSummary(sessionId, snapshot.docs[0]?.data()),
+  return watch(
+    (db, next, error) =>
+      onSnapshot(
+        doc(db, 'reviewSummaries', sessionId),
+        { includeMetadataChanges: true },
+        next,
+        error,
+      ),
+    (snapshot: DocumentSnapshot) => {
+      const data = snapshot.data();
+      if (data && data.classId !== classId)
+        throw new Error('Ringkasan ulasan tidak cocok dengan kelas sesi.');
+      return parseReviewSummary(sessionId, data);
+    },
     onChange,
     onError,
   );

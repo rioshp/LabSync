@@ -46,11 +46,17 @@ export function createRadiusFeature(center: Coordinates, radiusMeters: number): 
 // MapLibre uses a 512-point Web Mercator world at zoom zero.
 export function metersPerMapPoint(latitude: number, zoom: number): number {
   const clampedLatitude = Math.max(-85, Math.min(85, latitude));
-  return (2 * Math.PI * 6_378_137 * Math.cos(clampedLatitude * Math.PI / 180)) / (512 * 2 ** zoom);
+  return (
+    (2 * Math.PI * 6_378_137 * Math.cos((clampedLatitude * Math.PI) / 180)) / (512 * 2 ** zoom)
+  );
 }
 
-export function zoomForRadius(latitude: number, radiusMeters: number, viewportSize: number): number {
+export function zoomForRadius(
+  latitude: number,
+  radiusMeters: number,
+  viewportSize: number,
+): number {
   const diameter = Math.max(64, viewportSize - 96);
-  const metersPerPoint = 2 * readRadius(radiusMeters) / diameter;
+  const metersPerPoint = (2 * readRadius(radiusMeters)) / diameter;
   return Math.max(1, Math.min(22, Math.log2(metersPerMapPoint(latitude, 0) / metersPerPoint)));
 }

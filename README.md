@@ -65,11 +65,11 @@ Jalankan dari direktori aplikasi dengan Firebase CLI yang sudah login:
 firebase deploy --only firestore:rules,firestore:indexes --project ppk-praktikum-2026-b0df4
 ```
 
-Aturan ini memakai skema Sprint 4. Jalankan [panduan cutover data](functions/README.md#migrasi-sesi-dan-data-lama-sprint-4) pada proyek dev/demo yang telah disetujui sebelum aplikasi baru dipakai. Tunggu indeks siap sebelum menguji jadwal, rekap, dan riwayat. Untuk development build yang kompatibel, jalankan `npx expo start --dev-client` dengan `EXPO_PUBLIC_FIREBASE_EMULATOR_HOST` kosong agar perangkat memakai Firebase aktif.
+Untuk menyiapkan ulang proyek dev/demo, ikuti [panduan reset dan seed](functions/README.md#mulai-ulang-proyek-demo) sebelum aplikasi dipakai. Tunggu indeks siap sebelum menguji jadwal, rekap, dan riwayat. Untuk development build yang kompatibel, jalankan `npx expo start --dev-client` dengan `EXPO_PUBLIC_FIREBASE_EMULATOR_HOST` kosong agar perangkat memakai Firebase aktif.
 
-## Verifikasi fondasi Sprint 4
+## Verifikasi akses dan skema data
 
-Jalankan `npm run typecheck`, `npm run lint`, `npm test`, `npm test --prefix functions`, dan `npm run check --prefix functions`. Uji kode mencakup navigasi tiga peran, sesi root, kebijakan global, dan migrasi dengan fixture. Validasi aplikasi Android dapat memakai `npx expo export --platform android` tanpa membangun binary baru. Pengujian akses terhadap proyek Firebase memakai target dev/demo yang sudah disetujui dan data yang sudah dimigrasikan.
+Jalankan `npm run typecheck`, `npm run lint`, `npm test`, `npm test --prefix functions`, dan `npm run check --prefix functions`. Uji kode mencakup navigasi tiga peran, sesi root, kebijakan global, serta seed dan reset demo dengan fixture. Validasi aplikasi Android dapat memakai `npx expo export --platform android` tanpa membangun binary baru. Pengujian akses terhadap proyek Firebase memakai target dev/demo yang sudah disetujui dan data demo baru.
 
 Aslab membuat ruangan dan mengelola kebijakan global. Asprak melihat kelas yang ditugaskan, mengoperasikan sesi dan memutuskan izin. Praktikan membuka jadwal, presensi, dan melihat riwayat. Sesi memakai `sessions/{sessionId}` di root, sementara radius efektif berasal dari `settings/practicumPolicy`.
 

@@ -26,6 +26,7 @@ function PermitInbox({ uid }: { uid: string }) {
   const [pageSize, setPageSize] = useState(20);
   const [selected, setSelected] = useState<{
     id: string;
+    classId: string;
     student: string;
     subtitle: string;
     decision: Decision;
@@ -38,6 +39,7 @@ function PermitInbox({ uid }: { uid: string }) {
 
   const classes = useAssistantClasses();
   const classIds = classes.value.map((item) => item.id).sort();
+  const selectedPermit = selected && classIds.includes(selected.classId) ? selected : null;
   const constraints = filter === 'all' ? [] : [{ field: 'status', value: filter }];
   const permits = useLive<Permit[]>(
     uid,
@@ -55,6 +57,7 @@ function PermitInbox({ uid }: { uid: string }) {
   function choose(permit: Permit, decision: Decision) {
     setSelected({
       id: permit.id,
+      classId: permit.classId,
       student: permit.studentNameSnapshot,
       subtitle: `${permit.sessionSnapshot.className} · ${permit.sessionSnapshot.moduleTitle}`,
       decision,
@@ -65,18 +68,19 @@ function PermitInbox({ uid }: { uid: string }) {
   }
 
   async function confirm() {
-    if (lock.current || !selected) return;
-    if (selected.decision === 'rejected' && !note.trim()) return setError('Isi alasan penolakan.');
+    if (lock.current || !selectedPermit) return;
+    if (selectedPermit.decision === 'rejected' && !note.trim())
+      return setError('Isi alasan penolakan.');
     lock.current = true;
     setBusy(true);
     setError(null);
     try {
       await mutate('decidePermit', {
-        permitId: selected.id,
-        decision: selected.decision,
+        permitId: selectedPermit.id,
+        decision: selectedPermit.decision,
         decisionNote: note.trim() || undefined,
       });
-      setNotice(selected.decision === 'approved' ? 'Izin disetujui.' : 'Izin ditolak.');
+      setNotice(selectedPermit.decision === 'approved' ? 'Izin disetujui.' : 'Izin ditolak.');
       setSelected(null);
     } catch (error) {
       setError(mutationError(error));
@@ -193,28 +197,30 @@ function PermitInbox({ uid }: { uid: string }) {
         />
       ) : null}
 
-      {selected ? (
+      {selectedPermit ? (
         <Confirm
           title={
-            (selected.decision === 'approved' ? 'Setujui' : 'Tolak') +
+            (selectedPermit.decision === 'approved' ? 'Setujui' : 'Tolak') +
             ' izin ' +
-            selected.student +
+            selectedPermit.student +
             '?'
           }
-          subtitle={selected.subtitle}
-          danger={selected.decision === 'rejected'}
+          subtitle={selectedPermit.subtitle}
+          danger={selectedPermit.decision === 'rejected'}
           onCancel={() => {
             if (!busy) setSelected(null);
           }}
         >
           <AuthField
             label={
-              selected.decision === 'rejected' ? 'Alasan penolakan (wajib)' : 'Catatan (opsional)'
+              selectedPermit.decision === 'rejected'
+                ? 'Alasan penolakan (wajib)'
+                : 'Catatan (opsional)'
             }
             value={note}
             onChangeText={setNote}
             placeholder={
-              selected.decision === 'rejected'
+              selectedPermit.decision === 'rejected'
                 ? 'Tuliskan alasan penolakan izin…'
                 : 'Tambahkan catatan untuk praktikan (opsional)…'
             }
@@ -234,8 +240,8 @@ function PermitInbox({ uid }: { uid: string }) {
             </View>
             <View style={local.actionCol}>
               <AuthButton
-                title={selected.decision === 'approved' ? 'Setujui izin' : 'Tolak izin'}
-                variant={selected.decision === 'rejected' ? 'danger' : 'primary'}
+                title={selectedPermit.decision === 'approved' ? 'Setujui izin' : 'Tolak izin'}
+                variant={selectedPermit.decision === 'rejected' ? 'danger' : 'primary'}
                 onPress={confirm}
                 busy={busy}
               />

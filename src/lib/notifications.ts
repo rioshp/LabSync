@@ -5,11 +5,7 @@ import { Platform } from 'react-native';
 
 export const NOTIFICATION_CHANNEL_ID = 'labsync-alerts';
 
-export type NotificationPermissionStatus =
-  | 'granted'
-  | 'denied'
-  | 'undetermined'
-  | 'unsupported';
+export type NotificationPermissionStatus = 'granted' | 'denied' | 'undetermined' | 'unsupported';
 
 type NotificationsType = typeof import('expo-notifications');
 

@@ -30,7 +30,15 @@ const AUTH_WAVE = require('../../assets/images/auth-wave.svg');
 const DARK_CONTOUR = require('../../assets/images/dark-contour.svg');
 const ARROW_BACK = require('../../assets/images/arrow-back.svg');
 
-export type FieldIconName = 'mail' | 'lock' | 'user' | 'id' | 'search' | 'pin' | 'calendar' | 'clock';
+export type FieldIconName =
+  | 'mail'
+  | 'lock'
+  | 'user'
+  | 'id'
+  | 'search'
+  | 'pin'
+  | 'calendar'
+  | 'clock';
 
 const FIELD_ICONS: Record<FieldIconName, { ios: SFSymbol; android: string; web: string }> = {
   mail: { ios: 'envelope', android: 'mail_outline', web: 'mail_outline' },
@@ -79,10 +87,7 @@ export function AuthScreen({
         style={styles.scroll}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: insets.bottom + 28 },
-        ]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 28 }]}
       >
         {isWave ? (
           <View style={styles.waveWrapper}>
@@ -169,9 +174,7 @@ export function AuthScreen({
           </View>
         )}
 
-        <View style={[styles.body, isWave && styles.bodyWave]}>
-          {children}
-        </View>
+        <View style={[styles.body, isWave && styles.bodyWave]}>{children}</View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
