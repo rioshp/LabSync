@@ -162,7 +162,7 @@ function CheckIn({ uid, classId, sessionId }: { uid: string; classId: string; se
       {present ? (
         <Card title="Kehadiran sudah tercatat">
           {attendance.data ? (
-            <Text style={attendance.data.attendanceStatus === 'late' ? styles.badgeDanger : styles.badge}>
+            <Text style={attendance.data.attendanceStatus === 'late' ? styles.badgeDanger : styles.badgeSuccess}>
               {attendance.data.attendanceStatus === 'late'
                 ? `Terlambat (${attendance.data.lateMinutes ?? 0} menit)`
                 : 'Tepat Waktu'}

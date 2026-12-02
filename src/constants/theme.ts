@@ -14,6 +14,12 @@ export const BrandColors = {
   danger: '#DC2626',
   dangerSoft: '#FBF0EF',
 
+  // Semantic status tokens (FR-7)
+  success: '#166534',
+  successSoft: '#DCFCE7',
+  warning: '#92400E',
+  warningSoft: '#FEF3C7',
+
   // Legacy aliases kept for compatibility
   forest: '#141414',
   forestDeep: '#141414',

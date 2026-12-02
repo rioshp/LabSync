@@ -191,7 +191,7 @@ function SessionDetail({
 
           {present ? (
             <View style={local.statusBox}>
-              <Text style={present.attendanceStatus === 'late' ? styles.badgeDanger : styles.badge}>
+              <Text style={present.attendanceStatus === 'late' ? styles.badgeDanger : styles.badgeSuccess}>
                 {present.attendanceStatus === 'late'
                   ? `✓ Hadir · Terlambat (${present.lateMinutes ?? 0} menit)`
                   : '✓ Hadir · Tepat Waktu'}
