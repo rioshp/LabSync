@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -200,12 +200,6 @@ export function StudentFineDetailScreen() {
                 ) : null}
               </>
             ) : null}
-
-            <AuthButton
-              title="Lihat Riwayat Pembayaran"
-              variant="outline"
-              onPress={() => router.push('/praktikan/riwayat-pembayaran')}
-            />
           </Card>
         </>
       ) : null}
