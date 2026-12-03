@@ -251,11 +251,13 @@ export function AslabDashboard() {
                       setAnchorDate(new Date(pickerMonth.year, pickerMonth.month, day, 12, 0, 0));
                       setPickerOpen(false);
                     }}
-                    style={[local.calDayCell, selected && local.calDayCellActive]}
+                    style={local.calDayCell}
                   >
-                    <Text style={[local.calDayText, selected && local.calDayTextActive]}>
-                      {day}
-                    </Text>
+                    <View style={[local.calDayCircle, selected && local.calDayCircleActive]}>
+                      <Text style={[local.calDayText, selected && local.calDayTextActive]}>
+                        {day}
+                      </Text>
+                    </View>
                   </Pressable>
                 );
               })}
@@ -660,18 +662,26 @@ const local = StyleSheet.create({
   },
   calDayCell: {
     width: '14.285%',
-    aspectRatio: 1,
+    height: 42,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 999,
   },
-  calDayCellActive: {
+  calDayCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calDayCircleActive: {
     backgroundColor: BrandColors.ink,
   },
   calDayText: {
     fontSize: 13,
     fontWeight: '700',
     color: BrandColors.ink,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
   calDayTextActive: {
     color: BrandColors.paper,
