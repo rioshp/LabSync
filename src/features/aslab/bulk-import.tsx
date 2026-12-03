@@ -4,6 +4,7 @@ import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AuthButton, AuthError, AuthField } from '@/components/auth-screen';
 import { BrandColors } from '@/constants/theme';
@@ -24,7 +25,8 @@ import {
 import { sortByName, useManagement } from './management-data';
 import { OptionPicker, useManagementAction } from './management-ui';
 
-const heading = { kelas: 'Bulk kelas', praktikan: 'Bulk praktikan', asprak: 'Bulk Asprak' };
+const heading = { kelas: 'Bulk Kelas', praktikan: 'Bulk Praktikan', asprak: 'Bulk Asprak' };
+const saveEntity = { kelas: 'Kelas Valid', praktikan: 'Praktikan', asprak: 'Penugasan Valid' };
 
 export function BulkClasses() {
   return <BulkImport kind="kelas" />;
@@ -67,6 +69,7 @@ async function verifyIdentity(kind: 'praktikan' | 'asprak', key: string): Promis
 }
 
 function BulkImport({ kind }: { kind: BulkKind }) {
+  const insets = useSafeAreaInsets();
   const { uid, labs, courses, classes, retry, attempt } = useManagement({
     activeLabs: kind === 'kelas',
     courses: kind === 'kelas',
@@ -74,6 +77,7 @@ function BulkImport({ kind }: { kind: BulkKind }) {
   });
   const [courseId, setCourseId] = useState('');
   const [rows, setRows] = useState<StageRow[]>([]);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [lookup, setLookup] = useState<Record<string, BulkLookup>>({});
   const [progress, setProgress] = useState('');
   const [notice, setNotice] = useState('');
@@ -293,80 +297,131 @@ function BulkImport({ kind }: { kind: BulkKind }) {
     });
   }
 
+  const choiceLabelById = new Map(choices.map((item) => [item.id, item.label]));
+  const hasFailed = rows.some(
+    (row, index) =>
+      row.accepted && row.result?.state === 'failed' && checks[index].code === 'valid',
+  );
+  const saveButtonLabel =
+    accepted > 0 ? `Simpan ${accepted} ${saveEntity[kind]}` : `Simpan ${saveEntity[kind]}`;
+
   return (
-    <Page detail title={heading[kind]} subtitle="Tinjau dan koreksi baris sebelum menyimpan.">
-      <Feedback
-        loading={activeSources.some((source) => source.loading)}
-        error={activeSources.find((source) => source.error)?.error ?? null}
-        offline={activeSources.some((source) => source.offline)}
-        retry={retry}
-      />
-      <Card title="File CSV">
+    <View style={local.root}>
+      <Page detail title={heading[kind]} subtitle="Tinjau dan koreksi baris sebelum menyimpan." backdrop="topo">
+        <Feedback
+          loading={activeSources.some((source) => source.loading)}
+          error={activeSources.find((source) => source.error)?.error ?? null}
+          offline={activeSources.some((source) => source.offline)}
+          retry={retry}
+        />
+
         {kind === 'kelas' ? (
-          <OptionPicker
-            label="Pilih mata kuliah aktif"
-            selected={selectedCourse}
-            onSelect={setCourseId}
-            choices={sortByName(courseList).map((item) => ({ id: item.id, label: item.name }))}
-            disabled={action.busy}
-          />
-        ) : null}
-        <View style={local.twoColRow}>
-          <View style={local.flexOne}>
-            <AuthButton
-              title="Unduh Template"
-              variant="outline"
+          <Card>
+            <OptionPicker
+              label="Mata kuliah acuan"
+              selected={selectedCourse}
+              onSelect={setCourseId}
+              choices={sortByName(courseList).map((item) => ({ id: item.id, label: item.name }))}
               disabled={action.busy}
-              onPress={() => void shareTemplate()}
             />
-          </View>
-          <View style={local.flexOne}>
-            <AuthButton
-              title="Pilih CSV"
-              busy={action.busy && !!progress}
-              disabled={action.busy || !dataReady || (kind === 'kelas' && !selectedCourse)}
-              onPress={() => void importFile()}
-            />
-          </View>
-        </View>
-        {progress ? (
-          <Text accessibilityLiveRegion="polite" style={styles.muted}>
-            {progress}
-          </Text>
-        ) : null}
-        <AuthError message={action.error} />
-      </Card>
-      {rows.length > 0 ? (
-        <>
-          <View style={local.summaryStrip}>
-            <View style={local.summaryPill}>
-              <Text style={local.summaryLabel}>Valid</Text>
-              <Text style={[local.summaryValue, { color: BrandColors.success }]}>{validCount}</Text>
-            </View>
-            <View style={local.summaryPill}>
-              <Text style={local.summaryLabel}>Lengkapi</Text>
-              <Text style={local.summaryValue}>{incompleteCount}</Text>
-            </View>
-            <View style={local.summaryPill}>
-              <Text style={local.summaryLabel}>Ditolak</Text>
-              <Text style={[local.summaryValue, { color: BrandColors.danger }]}>
-                {rejectedCount}
-              </Text>
-            </View>
-          </View>
-          <Card title={`${rows.length} baris · ${accepted} dipilih`}>
             <View style={local.twoColRow}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={action.busy}
+                onPress={() => void shareTemplate()}
+                style={({ pressed }) => [
+                  local.pillOutlineBtn,
+                  action.busy && local.disabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={local.pillOutlineText}>Unduh Template</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={action.busy || !dataReady || !selectedCourse}
+                onPress={() => void importFile()}
+                style={({ pressed }) => [
+                  local.pillPrimaryBtn,
+                  (action.busy || !dataReady || !selectedCourse) && local.disabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={local.pillPrimaryText}>
+                  {action.busy && progress ? 'Memuat...' : 'Pilih CSV'}
+                </Text>
+              </Pressable>
+            </View>
+            {progress ? (
+              <Text accessibilityLiveRegion="polite" style={styles.muted}>
+                {progress}
+              </Text>
+            ) : null}
+            <AuthError message={action.error} />
+          </Card>
+        ) : (
+          <View style={local.topBarWrap}>
+            <View style={local.twoColRow}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={action.busy}
+                onPress={() => void shareTemplate()}
+                style={({ pressed }) => [
+                  local.pillOutlineBtn,
+                  action.busy && local.disabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={local.pillOutlineText}>Unduh Template</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={action.busy || !dataReady}
+                onPress={() => void importFile()}
+                style={({ pressed }) => [
+                  local.pillPrimaryBtn,
+                  (action.busy || !dataReady) && local.disabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={local.pillPrimaryText}>
+                  {action.busy && progress ? 'Memuat...' : 'Pilih CSV'}
+                </Text>
+              </Pressable>
+            </View>
+            {progress ? (
+              <Text accessibilityLiveRegion="polite" style={styles.muted}>
+                {progress}
+              </Text>
+            ) : null}
+            <AuthError message={action.error} />
+          </View>
+        )}
+
+        {rows.length > 0 ? (
+          <>
+            <View style={local.pillStrip}>
+              <Text style={local.pillDark}>Valid: {validCount}</Text>
+              {incompleteCount > 0 ? (
+                <Text style={local.pillPaper}>Lengkapi: {incompleteCount}</Text>
+              ) : null}
+              {rejectedCount > 0 ? (
+                <Text style={local.pillDanger}>Ditolak: {rejectedCount}</Text>
+              ) : null}
+            </View>
+
+            <View style={local.quickRow}>
               <Pressable
                 accessibilityRole="button"
                 disabled={action.busy}
                 onPress={selectValid}
                 style={({ pressed }) => [
-                  local.compactAction,
+                  local.quickPill,
                   action.busy && local.disabled,
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={local.compactActionText}>Terima valid</Text>
+                <Text style={local.quickPillText}>Terima valid</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -379,109 +434,168 @@ function BulkImport({ kind }: { kind: BulkKind }) {
                   )
                 }
                 style={({ pressed }) => [
-                  local.compactActionDanger,
+                  local.quickPillDanger,
                   action.busy && local.disabled,
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={local.compactActionText}>Tolak bermasalah</Text>
+                <Text style={local.quickPillText}>Tolak bermasalah</Text>
               </Pressable>
+              {hasFailed ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={action.busy}
+                  onPress={() => void save(true)}
+                  style={({ pressed }) => [
+                    local.quickPill,
+                    action.busy && local.disabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={local.quickPillText}>Coba gagal</Text>
+                </Pressable>
+              ) : null}
             </View>
-            <AuthButton
-              title="Simpan terpilih"
-              disabled={!ready}
-              busy={action.busy}
-              onPress={() => void save()}
-            />
-            {rows.some(
-              (row, index) =>
-                row.accepted && row.result?.state === 'failed' && checks[index].code === 'valid',
-            ) ? (
-              <AuthButton
-                title="Coba lagi yang gagal"
-                variant="outline"
-                disabled={action.busy}
-                onPress={() => void save(true)}
-              />
-            ) : null}
+
             {notice ? (
-              <Text accessibilityLiveRegion="polite" style={styles.text}>
-                {notice}
-              </Text>
+              <View style={local.noticeBox}>
+                <Text accessibilityLiveRegion="polite" style={styles.text}>
+                  {notice}
+                </Text>
+              </View>
             ) : null}
-          </Card>
-        </>
-      ) : notice ? (
-        <Card title={notice} />
-      ) : null}
-      {rows.map((row, index) => {
-        const stage = checks[index];
-        const disabled = action.busy || row.result?.state === 'saved';
-        const edit = (indexOfCell: 0 | 1 | 2, value: string) => {
-          const values = [...row.values] as StageRow['values'];
-          values[indexOfCell] = value;
-          patchRow(index, {
-            values,
-            result: undefined,
-            ...(indexOfCell === (kind === 'kelas' ? 1 : 0) ? { selectedId: undefined } : {}),
-          });
-        };
-        return (
-          <Card key={row.id} title={`Baris ${index + 1}`}>
-            <Text style={styles.muted}>{row.result?.message ?? stage.message}</Text>
-            {stage.person ? (
-              <Text style={styles.text}>Akun terverifikasi · {stage.person.displayName}</Text>
-            ) : null}
-            {stage.nameMismatch ? (
-              <Text style={styles.muted}>Nama di CSV berbeda dari profil akun.</Text>
-            ) : null}
-            {row.result?.state === 'saved' ? null : (
-              <>
-                <AuthField
-                  label="Nama kelas di CSV"
-                  value={row.values[0]}
-                  onChangeText={(value) => edit(0, value)}
-                  editable={!disabled}
-                />
-                <OptionPicker
-                  label={kind === 'kelas' ? 'Pilih ruangan aktif' : 'Pilih kelas aktif'}
-                  selected={stage.targetId ?? ''}
-                  choices={choices}
-                  disabled={disabled}
-                  onSelect={(selectedId) => patchRow(index, { selectedId, result: undefined })}
-                />
-                {kind === 'kelas' ? (
-                  <AuthField
-                    label="Zona waktu IANA (opsional)"
-                    value={row.values[2]}
-                    onChangeText={(value) => edit(2, value)}
-                    placeholder="Asia/Jakarta"
-                    autoCapitalize="none"
-                    editable={!disabled}
-                  />
-                ) : (
-                  <>
-                    <AuthField
-                      label={kind === 'praktikan' ? 'NIM' : 'Email'}
-                      value={row.values[1]}
-                      onChangeText={(value) => edit(1, value)}
-                      autoCapitalize="none"
-                      editable={!disabled}
-                    />
-                    <AuthField
-                      label="Nama di CSV (opsional)"
-                      value={row.values[2]}
-                      onChangeText={(value) => edit(2, value)}
-                      editable={!disabled}
-                    />
-                    <AuthButton
-                      title="Verifikasi akun"
-                      variant="outline"
-                      disabled={disabled || !validIdentity(kind, row.values[1])}
-                      onPress={() => void verifyRow(row)}
-                    />
-                  </>
-                )}
+          </>
+        ) : notice ? (
+          <Card title={notice} />
+        ) : null}
+
+        {rows.map((row, index) => {
+          const stage = checks[index];
+          const saved = row.result?.state === 'saved';
+          const disabled = action.busy || saved;
+          const isValid = stage.code === 'valid';
+          const isProblem = !saved && !isValid;
+          const showEditor = !saved && (isProblem || !!expandedIds[row.id]);
+          const targetLabel = stage.targetId ? (choiceLabelById.get(stage.targetId) ?? '') : '';
+
+          const rowTitle =
+            kind === 'kelas'
+              ? `Baris ${index + 1} · ${row.values[0] || 'Tanpa nama'}${targetLabel ? ` · ${targetLabel}` : ''}`
+              : kind === 'praktikan'
+                ? `${row.values[1] || `Baris ${index + 1}`} · ${stage.person?.displayName ?? 'Tidak ditemukan'}`
+                : `${row.values[1] || `Baris ${index + 1}`}${targetLabel ? ` · ${targetLabel}` : ''}`;
+
+          const statusText =
+            row.result?.message ??
+            (isValid
+              ? row.accepted
+                ? targetLabel && kind !== 'kelas'
+                  ? `Tujuan: ${targetLabel} · Siap disimpan`
+                  : 'Diterima · Siap disimpan'
+                : 'Ditolak · Tidak akan disimpan'
+              : stage.message);
+
+          const edit = (indexOfCell: 0 | 1 | 2, value: string) => {
+            const values = [...row.values] as StageRow['values'];
+            values[indexOfCell] = value;
+            patchRow(index, {
+              values,
+              result: undefined,
+              ...(indexOfCell === (kind === 'kelas' ? 1 : 0) ? { selectedId: undefined } : {}),
+            });
+          };
+
+          return (
+            <View key={row.id} style={local.rowCard}>
+              <View style={local.rowHead}>
+                <View style={local.flexOne}>
+                  <Text style={local.rowTitle} numberOfLines={2}>
+                    {rowTitle}
+                  </Text>
+                  <Text
+                    style={[
+                      local.rowStatus,
+                      saved
+                        ? local.textSuccess
+                        : isProblem
+                          ? local.textDanger
+                          : undefined,
+                    ]}
+                  >
+                    {statusText}
+                  </Text>
+                </View>
+                {!saved && isValid ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() =>
+                      setExpandedIds((prev) => ({ ...prev, [row.id]: !prev[row.id] }))
+                    }
+                    style={({ pressed }) => [local.editChip, pressed && styles.pressed]}
+                  >
+                    <Text style={local.editChipText}>{showEditor ? 'Tutup' : 'Ubah'}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              {stage.nameMismatch ? (
+                <Text style={local.rowStatus}>Nama di CSV berbeda dari profil akun.</Text>
+              ) : null}
+
+              {showEditor ? (
+                <View style={local.editorWrap}>
+                  {kind === 'kelas' ? (
+                    <>
+                      <AuthField
+                        label="Nama kelas"
+                        value={row.values[0]}
+                        onChangeText={(value) => edit(0, value)}
+                        editable={!disabled}
+                      />
+                      <OptionPicker
+                        label="Pilih ruangan lab"
+                        selected={stage.targetId ?? ''}
+                        choices={choices}
+                        disabled={disabled}
+                        onSelect={(selectedId) => patchRow(index, { selectedId, result: undefined })}
+                      />
+                      <AuthField
+                        label="Zona waktu IANA (opsional)"
+                        value={row.values[2]}
+                        onChangeText={(value) => edit(2, value)}
+                        placeholder="Asia/Jakarta"
+                        autoCapitalize="none"
+                        editable={!disabled}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <OptionPicker
+                        label="Pilih kelas tujuan"
+                        selected={stage.targetId ?? ''}
+                        choices={choices}
+                        disabled={disabled}
+                        onSelect={(selectedId) => patchRow(index, { selectedId, result: undefined })}
+                      />
+                      <AuthField
+                        label={kind === 'praktikan' ? 'NIM' : 'Email'}
+                        value={row.values[1]}
+                        onChangeText={(value) => edit(1, value)}
+                        autoCapitalize="none"
+                        editable={!disabled}
+                      />
+                      <AuthButton
+                        title="Verifikasi akun"
+                        variant="outline"
+                        disabled={disabled || !validIdentity(kind, row.values[1])}
+                        onPress={() => void verifyRow(row)}
+                      />
+                    </>
+                  )}
+                </View>
+              ) : null}
+
+              {!saved ? (
                 <View style={local.twoColRow}>
                   <Pressable
                     accessibilityRole="button"
@@ -490,7 +604,7 @@ function BulkImport({ kind }: { kind: BulkKind }) {
                     onPress={() => patchRow(index, { accepted: true })}
                     style={({ pressed }) => [
                       local.decisionBtn,
-                      row.accepted && local.decisionBtnActive,
+                      row.accepted && isValid && local.decisionBtnActive,
                       disabled && local.disabled,
                       pressed && styles.pressed,
                     ]}
@@ -498,7 +612,7 @@ function BulkImport({ kind }: { kind: BulkKind }) {
                     <Text
                       style={[
                         local.decisionText,
-                        row.accepted && local.decisionTextActive,
+                        row.accepted && isValid && local.decisionTextActive,
                       ]}
                     >
                       Terima
@@ -510,8 +624,8 @@ function BulkImport({ kind }: { kind: BulkKind }) {
                     disabled={disabled}
                     onPress={() => patchRow(index, { accepted: false })}
                     style={({ pressed }) => [
-                      local.decisionBtn,
-                      !row.accepted && local.decisionBtnReject,
+                      local.decisionBtnReject,
+                      !row.accepted && local.decisionBtnRejectActive,
                       disabled && local.disabled,
                       pressed && styles.pressed,
                     ]}
@@ -519,81 +633,199 @@ function BulkImport({ kind }: { kind: BulkKind }) {
                     <Text style={local.decisionText}>Tolak</Text>
                   </Pressable>
                 </View>
-              </>
-            )}
-          </Card>
-        );
-      })}
-    </Page>
+              ) : null}
+            </View>
+          );
+        })}
+
+        {rows.length > 0 ? <View style={{ height: 84 }} /> : null}
+      </Page>
+
+      {rows.length > 0 ? (
+        <View style={[local.stickyFooter, { paddingBottom: Math.max(insets.bottom + 12, 16) }]}>
+          <AuthButton
+            title={saveButtonLabel}
+            disabled={!ready}
+            busy={action.busy}
+            onPress={() => void save()}
+          />
+        </View>
+      ) : null}
+    </View>
   );
 }
 
 const local = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: BrandColors.pageBackground,
+  },
+  topBarWrap: {
+    gap: 8,
+  },
   twoColRow: {
     flexDirection: 'row',
     gap: 8,
   },
   flexOne: {
     flex: 1,
-  },
-  summaryStrip: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  summaryPill: {
-    flex: 1,
-    backgroundColor: BrandColors.paper,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: BrandColors.line,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    alignItems: 'center',
     gap: 2,
   },
-  summaryLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-    color: BrandColors.muted,
-  },
-  summaryValue: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: BrandColors.ink,
-  },
-  compactAction: {
+  pillOutlineBtn: {
     flex: 1,
-    minHeight: 38,
-    borderRadius: 12,
+    minHeight: 42,
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: BrandColors.line,
     backgroundColor: BrandColors.paper,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 14,
   },
-  compactActionDanger: {
-    flex: 1,
-    minHeight: 38,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: BrandColors.danger,
-    backgroundColor: BrandColors.paper,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 10,
-  },
-  compactActionText: {
+  pillOutlineText: {
     fontSize: 13,
     fontWeight: '700',
     color: BrandColors.ink,
   },
+  pillPrimaryBtn: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: 999,
+    backgroundColor: BrandColors.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  pillPrimaryText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: BrandColors.paper,
+  },
+  pillStrip: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  pillDark: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BrandColors.paper,
+    backgroundColor: BrandColors.ink,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  pillPaper: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BrandColors.ink,
+    backgroundColor: BrandColors.paper,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  pillDanger: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BrandColors.danger,
+    backgroundColor: BrandColors.dangerSoft,
+    borderWidth: 1,
+    borderColor: BrandColors.danger,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  quickRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  quickPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    backgroundColor: BrandColors.paper,
+  },
+  quickPillDanger: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: BrandColors.danger,
+    backgroundColor: BrandColors.paper,
+  },
+  quickPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BrandColors.ink,
+  },
+  noticeBox: {
+    backgroundColor: BrandColors.paper,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  rowCard: {
+    backgroundColor: BrandColors.paper,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    padding: 14,
+    gap: 10,
+  },
+  rowHead: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  rowTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: BrandColors.ink,
+  },
+  rowStatus: {
+    fontSize: 12,
+    color: BrandColors.muted,
+  },
+  textDanger: {
+    color: BrandColors.danger,
+    fontWeight: '600',
+  },
+  textSuccess: {
+    color: BrandColors.success,
+    fontWeight: '700',
+  },
+  editChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: BrandColors.soft,
+  },
+  editChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: BrandColors.ink,
+  },
+  editorWrap: {
+    gap: 8,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: BrandColors.line,
+  },
   decisionBtn: {
     flex: 1,
     minHeight: 38,
-    borderRadius: 12,
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: BrandColors.line,
     backgroundColor: BrandColors.paper,
@@ -605,17 +837,36 @@ const local = StyleSheet.create({
     borderColor: BrandColors.ink,
   },
   decisionBtnReject: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 999,
     borderWidth: 1.5,
     borderColor: BrandColors.danger,
     backgroundColor: BrandColors.paper,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  decisionBtnRejectActive: {
+    backgroundColor: BrandColors.dangerSoft,
   },
   decisionText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
     color: BrandColors.ink,
   },
   decisionTextActive: {
     color: BrandColors.paper,
+  },
+  stickyFooter: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    backgroundColor: 'rgba(236, 235, 231, 0.94)',
+    borderTopWidth: 1,
+    borderTopColor: BrandColors.line,
   },
   disabled: {
     opacity: 0.45,

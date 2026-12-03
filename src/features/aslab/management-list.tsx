@@ -6,6 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AuthButton, AuthError } from '@/components/auth-screen';
 import { BrandColors } from '@/constants/theme';
 import { Card, Confirm, Feedback, Page, styles } from '@/features/participation/ui';
+import type { Lab } from '@/features/labs/types';
+import type { ManagedClass } from '@/lib/classes';
+import type { Course } from '@/lib/courses';
 import { mutate } from '@/lib/mutations';
 import { lookupStaff, transferMaster, type Staff } from '@/lib/staff';
 import { sortByName, useManagement } from './management-data';
@@ -13,8 +16,31 @@ import { OptionPicker, useManagementAction } from './management-ui';
 
 export type ManageKind = 'labs' | 'courses' | 'classes';
 
-type Item = { id: string; name: string; status: 'active' | 'archived' };
+type Item = (Lab | Course | ManagedClass) & { id: string; name: string; status: 'active' | 'archived' };
 type Action = { item: Item; process: 'archive' | 'transfer' };
+
+function formatItemMeta(kind: ManageKind, item: Item, classCountByCourse?: Map<string, number>): string {
+  if (kind === 'labs') {
+    const lab = item as Lab;
+    const coords =
+      typeof lab.latitude === 'number' && typeof lab.longitude === 'number'
+        ? `${lab.latitude.toFixed(6)}, ${lab.longitude.toFixed(6)}`
+        : 'Koordinat belum diatur';
+    return lab.description ? `${lab.description} · ${coords}` : coords;
+  }
+  if (kind === 'courses') {
+    const course = item as Course;
+    const parts: string[] = [];
+    if (course.code) parts.push(`Kode: ${course.code}`);
+    const count = classCountByCourse?.get(course.id) ?? 0;
+    parts.push(`${count} kelas aktif`);
+    return parts.join(' · ');
+  }
+  const cls = item as ManagedClass;
+  const students = cls.activeStudentCount ?? 0;
+  const aspraks = (cls.asprakUids ?? []).length;
+  return `${cls.courseName} · ${cls.labName} · ${students} praktikan · ${aspraks}/2 Asprak`;
+}
 
 const TITLE: Record<ManageKind, string> = {
   labs: 'Ruangan lab',
@@ -54,15 +80,23 @@ export function AslabMasterList({ kind }: { kind: ManageKind }) {
   const { uid, managedLabs, courses, classes, retry } = useManagement({
     ownedLabs: kind === 'labs',
     courses: kind === 'courses',
-    classes: kind === 'classes',
+    classes: kind === 'classes' || kind === 'courses',
   });
+  const classCountByCourse = new Map<string, number>();
+  if (kind === 'courses') {
+    for (const cls of classes.data ?? []) {
+      if (cls.status === 'active') {
+        classCountByCourse.set(cls.courseId, (classCountByCourse.get(cls.courseId) ?? 0) + 1);
+      }
+    }
+  }
   const [action, setAction] = useState<Action | null>(null);
   const [staff, setStaff] = useState<Staff[]>([]);
   const [newOwner, setNewOwner] = useState('');
   const task = useManagementAction();
 
   const source = kind === 'labs' ? managedLabs : kind === 'courses' ? courses : classes;
-  const items = source.data ?? [];
+  const items = (source.data ?? []) as Item[];
 
   function selectAction(item: Item, process: Action['process']) {
     setAction({ item, process });
@@ -110,6 +144,9 @@ export function AslabMasterList({ kind }: { kind: ManageKind }) {
                   {active ? 'Aktif' : 'Diarsipkan'}
                 </Text>
               </View>
+              <Text style={local.itemMeta} numberOfLines={2}>
+                {formatItemMeta(kind, item, classCountByCourse)}
+              </Text>
 
               <View style={local.actionRow}>
                 {kind === 'classes' ? (
@@ -240,6 +277,12 @@ const local = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     color: BrandColors.ink,
+  },
+  itemMeta: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: BrandColors.muted,
+    marginTop: -4,
   },
   statusActive: {
     fontSize: 11,

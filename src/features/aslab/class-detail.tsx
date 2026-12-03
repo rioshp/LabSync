@@ -3,10 +3,10 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AuthButton, AuthError, AuthField } from '@/components/auth-screen';
+import { AuthButton, AuthError } from '@/components/auth-screen';
 import { ScreenBackdrop } from '@/components/labsync-brand';
 import { BrandColors, SessionStatusStyles } from '@/constants/theme';
 import { formatDateTime } from '@/features/academic/time';
@@ -284,32 +284,49 @@ function Students({ uid, classroom, targets, ask, notify }: RosterProps & { uid:
   return (
     <>
       {writable ? (
-        <Card title="Tambah praktikan">
-          <AuthButton
-            title={mode === 'nim' ? 'Cari dengan nama' : 'Cari dengan NIM'}
-            variant="outline"
-            onPress={() => {
-              setMode(mode === 'nim' ? 'name' : 'nim');
-              setValue('');
-              setPeople(null);
-            }}
-            disabled={action.busy}
-          />
-          <AuthField
-            label={mode === 'nim' ? 'NIM' : 'Nama lengkap'}
-            value={value}
-            onChangeText={(text) => {
-              setValue(text);
-              setPeople(null);
-            }}
-            editable={!action.busy}
-          />
-          <AuthButton
-            title="Cari praktikan"
-            busy={action.busy}
-            disabled={!value.trim()}
-            onPress={search}
-          />
+        <Card>
+          <View style={local.cardHeadRow}>
+            <Text style={styles.heading}>Tambah praktikan</Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={action.busy}
+              onPress={() => {
+                setMode(mode === 'nim' ? 'name' : 'nim');
+                setValue('');
+                setPeople(null);
+              }}
+              style={({ pressed }) => [local.modePill, pressed && styles.pressed]}
+            >
+              <Text style={local.modePillText}>
+                {mode === 'nim' ? 'Mode: NIM' : 'Mode: Nama'}
+              </Text>
+            </Pressable>
+          </View>
+          <View style={local.searchRow}>
+            <TextInput
+              value={value}
+              onChangeText={(text) => {
+                setValue(text);
+                setPeople(null);
+              }}
+              placeholder={mode === 'nim' ? 'Masukkan NIM...' : 'Masukkan nama lengkap...'}
+              placeholderTextColor={BrandColors.muted}
+              editable={!action.busy}
+              style={local.searchInput}
+            />
+            <Pressable
+              accessibilityRole="button"
+              disabled={action.busy || !value.trim()}
+              onPress={search}
+              style={({ pressed }) => [
+                local.searchBtn,
+                (action.busy || !value.trim()) && local.disabled,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={local.searchBtnText}>{action.busy ? '...' : 'Cari'}</Text>
+            </Pressable>
+          </View>
           <AuthError message={action.error} />
           {people?.length === 0 ? (
             <Text style={styles.muted}>Praktikan aktif tidak ditemukan.</Text>
@@ -352,20 +369,33 @@ function Students({ uid, classroom, targets, ask, notify }: RosterProps & { uid:
         ) : null}
         {[...(roster.data ?? [])]
           .sort((a, b) => a.studentNameSnapshot.localeCompare(b.studentNameSnapshot))
-          .map((person) => (
-            <View key={person.id} style={{ gap: 6 }}>
-              <Text style={styles.text}>
-                {person.studentNameSnapshot} · {person.nimSnapshot}
-              </Text>
-              {writable ? (
-                <AuthButton
-                  title={chosen.includes(person.studentUid) ? 'Batal pilih' : 'Pilih untuk pindah'}
-                  variant={chosen.includes(person.studentUid) ? 'soft' : 'outline'}
-                  onPress={() => toggle(person.studentUid)}
-                />
-              ) : null}
-            </View>
-          ))}
+          .map((person, idx) => {
+            const isChosen = chosen.includes(person.studentUid);
+            return (
+              <View key={person.id} style={local.memberRow}>
+                <Text style={local.memberIdx}>{String(idx + 1).padStart(2, '0')}</Text>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={local.memberName}>{person.studentNameSnapshot}</Text>
+                  <Text style={styles.muted}>{person.nimSnapshot}</Text>
+                </View>
+                {writable ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => toggle(person.studentUid)}
+                    style={({ pressed }) => [
+                      local.movePill,
+                      isChosen && local.movePillActive,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={[local.movePillText, isChosen && local.movePillTextActive]}>
+                      {isChosen ? 'Dipilih' : 'Pindah'}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            );
+          })}
       </Card>
       {writable && selected.length ? (
         <Card title={`Pindahkan ${selected.length} praktikan`}>
@@ -460,7 +490,13 @@ function Assistants({ uid, classroom, targets, ask, notify }: RosterProps & { ui
 
   return (
     <>
-      <Card title={`Asprak · ${assigned.length}/2`}>
+      <Card>
+        <View style={local.cardHeadRow}>
+          <Text style={styles.heading}>Asprak ditugaskan</Text>
+          <Text style={local.quotaPill}>
+            {assigned.length >= 2 ? 'Kuota 2/2 Penuh' : `${assigned.length}/2 Slot`}
+          </Text>
+        </View>
         {assigned.map((staffUid, idx) => (
           <AssignedAsprak
             key={staffUid}
@@ -482,29 +518,44 @@ function Assistants({ uid, classroom, targets, ask, notify }: RosterProps & { ui
         ) : null}
       </Card>
       {writable ? (
-        <Card title="Tugaskan Asprak">
+        <Card>
+          <View style={local.cardHeadRow}>
+            <Text style={styles.heading}>Tugaskan Asprak</Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={action.busy}
+              onPress={() => search()}
+              style={({ pressed }) => [local.modePill, pressed && styles.pressed]}
+            >
+              <Text style={local.modePillText}>Lihat semua</Text>
+            </Pressable>
+          </View>
           {assigned.length >= 2 ? (
             <Text style={styles.muted}>Kuota dua Asprak sudah terisi.</Text>
           ) : null}
-          <AuthField
-            label="Email Asprak"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            editable={!action.busy}
-          />
-          <AuthButton
-            title="Cari email"
-            busy={action.busy}
-            disabled={!email.trim()}
-            onPress={() => search(email)}
-          />
-          <AuthButton
-            title="Daftar Asprak aktif"
-            variant="outline"
-            disabled={action.busy}
-            onPress={() => search()}
-          />
+          <View style={local.searchRow}>
+            <TextInput
+              value={email}
+              onChangeText={setEmail}
+              placeholder="Email Asprak..."
+              placeholderTextColor={BrandColors.muted}
+              autoCapitalize="none"
+              editable={!action.busy}
+              style={local.searchInput}
+            />
+            <Pressable
+              accessibilityRole="button"
+              disabled={action.busy || !email.trim()}
+              onPress={() => search(email)}
+              style={({ pressed }) => [
+                local.searchBtn,
+                (action.busy || !email.trim()) && local.disabled,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={local.searchBtnText}>{action.busy ? '...' : 'Cari'}</Text>
+            </Pressable>
+          </View>
           <AuthError message={action.error} />
           {staff?.length === 0 ? (
             <Text style={styles.muted}>Asprak aktif tidak ditemukan.</Text>
@@ -578,27 +629,51 @@ function Sessions({ uid, classroom }: { uid: string; classroom: ManagedClass }) 
     attempt,
   );
   return (
-    <Card title="Sesi kelas">
+    <Card>
+      <View style={local.cardHeadRow}>
+        <Text style={styles.heading}>Sesi kelas</Text>
+        <Text style={local.quotaPill}>Hanya Baca</Text>
+      </View>
       <Text style={styles.muted}>Pengelolaan jadwal dan pelaksanaan sesi dilakukan oleh Asprak.</Text>
       <Feedback {...sessions} retry={() => setAttempt((previous) => previous + 1)} />
       {sessions.data?.length === 0 ? <Text style={styles.muted}>Belum ada sesi.</Text> : null}
       {[...(sessions.data ?? [])]
         .sort((a, b) => a.startsAt.toMillis() - b.startsAt.toMillis())
-        .map((session) => (
-          <View key={session.id} style={{ gap: 3 }}>
-            <Text style={styles.text}>{session.moduleTitle}</Text>
-            <Text style={styles.muted}>
-              {formatDateTime(session.startsAt.toDate(), classroom.timeZone)} ·{' '}
-              {SessionStatusStyles[session.status].label}
-            </Text>
-            {session.status === 'closed' ? (
-              <Text style={styles.muted}>
-                {session.presentCount ?? '–'} hadir · {session.lateCount ?? '–'} terlambat ·{' '}
-                {session.excusedCount ?? '–'} izin
+        .map((session, idx) => {
+          const st = SessionStatusStyles[session.status];
+          return (
+            <Pressable
+              key={session.id}
+              accessibilityRole="button"
+              onPress={() =>
+                router.push({ pathname: '/aslab/sesi-detail', params: { sessionId: session.id } })
+              }
+              style={({ pressed }) => [local.memberRow, pressed && styles.pressed]}
+            >
+              <Text style={local.memberIdx}>{String(idx + 1).padStart(2, '0')}</Text>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={local.memberName}>{session.moduleTitle}</Text>
+                <Text style={styles.muted}>
+                  {formatDateTime(session.startsAt.toDate(), classroom.timeZone)}
+                </Text>
+                {session.status === 'closed' ? (
+                  <Text style={styles.muted}>
+                    {session.presentCount ?? '–'} hadir · {session.lateCount ?? '–'} terlambat ·{' '}
+                    {session.excusedCount ?? '–'} izin
+                  </Text>
+                ) : null}
+              </View>
+              <Text
+                style={[
+                  local.sessionStatusPill,
+                  { backgroundColor: st.bg, borderColor: st.border, color: st.text },
+                ]}
+              >
+                {st.label}
               </Text>
-            ) : null}
-          </View>
-        ))}
+            </Pressable>
+          );
+        })}
     </Card>
   );
 }
@@ -796,9 +871,84 @@ const local = StyleSheet.create({
     borderColor: BrandColors.line,
     backgroundColor: BrandColors.paper,
   },
+  movePillActive: {
+    backgroundColor: BrandColors.ink,
+    borderColor: BrandColors.ink,
+  },
   movePillText: {
     fontSize: 12,
     fontWeight: '700',
     color: BrandColors.ink,
+  },
+  movePillTextActive: {
+    color: BrandColors.paper,
+  },
+  sessionStatusPill: {
+    fontSize: 11,
+    fontWeight: '700',
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  cardHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  modePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: BrandColors.soft,
+  },
+  modePillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: BrandColors.ink,
+  },
+  quotaPill: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: BrandColors.ink,
+    backgroundColor: BrandColors.soft,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: BrandColors.inputBorder,
+    backgroundColor: BrandColors.paper,
+    paddingHorizontal: 12,
+    fontSize: 14,
+    color: BrandColors.ink,
+  },
+  searchBtn: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: BrandColors.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: BrandColors.paper,
+  },
+  disabled: {
+    opacity: 0.45,
   },
 });
