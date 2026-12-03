@@ -18,16 +18,20 @@ import { BrandColors, SessionStatusStyles } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
 import { mutationError, mutate } from '@/lib/mutations';
 import {
-  useAssistantClasses,
   useAssistantSession,
   useClassRoster,
   useSessionAttendance,
+  useSessionReviews,
   useSessionReviewSummary,
 } from '@/features/academic/useAcademic';
-import type { AcademicSession, AttendanceRecord, Enrollment } from '@/features/academic/types';
+import type {
+  AcademicSession,
+  AttendanceRecord,
+  Enrollment,
+  SessionReview,
+} from '@/features/academic/types';
 
 import { useLive, type Permit } from '@/features/participation/data';
-import { SessionScheduleForm } from './session-schedule-form';
 
 import { styles } from './assistant-session.styles';
 
@@ -47,6 +51,30 @@ function formatStartDate(session: AcademicSession) {
   }
 }
 
+function formatReviewTime(review: SessionReview, timeZone: string) {
+  try {
+    return review.submittedAt.toDate().toLocaleString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone,
+    });
+  } catch {
+    return '';
+  }
+}
+
+function reviewSentimentBadge(review: SessionReview) {
+  if (review.sentiment === 'positive') return { label: 'Positif', style: styles.sentimentPositive };
+  if (review.sentiment === 'neutral') return { label: 'Netral', style: styles.sentimentNeutral };
+  if (review.sentiment === 'negative') return { label: 'Negatif', style: styles.sentimentNegative };
+  if (review.analysisStatus === 'pending' || review.analysisStatus === 'processing') {
+    return { label: 'Menunggu', style: styles.sentimentMuted };
+  }
+  return { label: 'Gagal', style: styles.sentimentMuted };
+}
+
 export default function AssistantSessionRoute() {
   const params = useLocalSearchParams<{
     classId?: string;
@@ -62,7 +90,6 @@ export default function AssistantSessionRoute() {
   );
   const sessionState = useAssistantSession(classId, sessionId);
   const session = sessionState.value;
-  const classroom = useAssistantClasses().value.find((item) => item.id === classId);
   const statusBadge = session ? SessionStatusStyles[session.status] : null;
   const showReviews = section === 'Ulasan & AI';
   const attendanceState = useSessionAttendance(
@@ -75,8 +102,14 @@ export default function AssistantSessionRoute() {
     showReviews ? (session?.classId ?? null) : null,
     showReviews ? (session?.id ?? null) : null,
   );
+  const reviewsState = useSessionReviews(
+    user?.uid,
+    showReviews ? (session?.classId ?? null) : null,
+    showReviews ? (session?.id ?? null) : null,
+  );
   const monitoredClass = !showReviews ? (session?.classId ?? null) : null;
-  const roster = useClassRoster(user?.uid, monitoredClass);
+  const roster = useClassRoster(user?.uid, session?.classId ?? null);
+  const [selectedReview, setSelectedReview] = useState<SessionReview | null>(null);
   const [permitAttempt, setPermitAttempt] = useState(0);
   const permits = useLive<Permit[]>(
     user?.uid ?? '',
@@ -92,8 +125,6 @@ export default function AssistantSessionRoute() {
       : null,
     permitAttempt,
   );
-  const [openingConfirmation, setOpeningConfirmation] = useState<string | null>(null);
-  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<{
     action: 'open' | 'close';
     sessionId: string;
@@ -105,51 +136,17 @@ export default function AssistantSessionRoute() {
   const [submitting, setSubmitting] = useState(false);
   const transitionLock = useRef(false);
 
-  async function prepareOpening() {
-    if (!session || !classId || transitionLock.current) return;
-    transitionLock.current = true;
-    setSubmitting(true);
-    setActionError(null);
-    try {
-      const current = await mutate<{ openingConfirmation?: string; status?: string }>(
-        'openSession',
-        {
-          classId,
-          sessionId: session.id,
-          previewOpening: true,
-        },
-      );
-      if (current.status === 'open') return;
-      setOpeningConfirmation(current.openingConfirmation ?? null);
-      setConfirmation({ action: 'open', sessionId: session.id });
-    } catch (error) {
-      setActionError(mutationError(error));
-    } finally {
-      transitionLock.current = false;
-      setSubmitting(false);
-    }
-  }
-
   async function confirmTransition() {
     if (!session || !classId || !confirmStatus || transitionLock.current) return;
     transitionLock.current = true;
     setSubmitting(true);
     setActionError(null);
     try {
-      const result = await mutate<{ openingConfirmation?: string }>(
-        confirmStatus === 'open' ? 'openSession' : 'closeSession',
-        {
-          classId,
-          sessionId: session.id,
-          openingConfirmation,
-        },
-      );
-      if (result.openingConfirmation) {
-        setOpeningConfirmation(result.openingConfirmation);
-        return;
-      }
+      await mutate(confirmStatus === 'open' ? 'openSession' : 'closeSession', {
+        classId,
+        sessionId: session.id,
+      });
       dismissConfirmation();
-      setOpeningConfirmation(null);
     } catch (error) {
       setActionError(mutationError(error));
     } finally {
@@ -169,6 +166,16 @@ export default function AssistantSessionRoute() {
     totalReviews > 0 ? Math.round((summaryState.value.positiveCount / totalReviews) * 100) : 0;
   const pillHeight = (count: number) =>
     totalReviews > 0 ? Math.max(42, Math.round((count / totalReviews) * 100)) : 42;
+  const rosterByStudent = new Map(roster.value.map((person) => [person.studentUid, person]));
+  const reviewAuthor = (review: SessionReview) => {
+    const enrolled = rosterByStudent.get(review.studentUid);
+    return {
+      name: review.studentNameSnapshot ?? enrolled?.studentNameSnapshot ?? 'Praktikan',
+      nim: review.nimSnapshot ?? enrolled?.nimSnapshot ?? null,
+    };
+  };
+  const selectedAuthor = selectedReview ? reviewAuthor(selectedReview) : null;
+  const selectedBadge = selectedReview ? reviewSentimentBadge(selectedReview) : null;
 
   return (
     <View style={styles.screen}>
@@ -239,7 +246,10 @@ export default function AssistantSessionRoute() {
                   <Pressable
                     accessibilityRole="button"
                     disabled={submitting}
-                    onPress={() => void prepareOpening()}
+                    onPress={() => {
+                      setActionError(null);
+                      if (session) setConfirmation({ action: 'open', sessionId: session.id });
+                    }}
                     style={({ pressed }) => [styles.openButton, pressed && styles.pressed]}
                   >
                     <Text style={styles.openButtonText}>Buka sesi sekarang</Text>
@@ -338,103 +348,194 @@ export default function AssistantSessionRoute() {
                   )}
                 </View>
               ) : (
-                <View style={styles.summaryCard}>
-                  <View style={styles.sectionHeader}>
-                    <Text accessibilityRole="header" style={styles.sectionTitle}>
-                      Sentimen ulasan mahasiswa
-                    </Text>
-                    {!summaryState.loading && !summaryState.error && totalReviews > 0 ? (
-                      <Text style={styles.countBadge}>{totalReviews} ulasan</Text>
-                    ) : null}
-                  </View>
-                  {summaryState.loading ? (
-                    <Loading label="Memuat ringkasan…" />
-                  ) : summaryState.error ? (
-                    <LoadError message={summaryState.error} retry={summaryState.retry} />
-                  ) : totalReviews === 0 ? (
-                    <Text style={styles.emptyHint}>
-                      {session.status === 'closed'
-                        ? 'Belum ada ulasan yang dikirim untuk sesi ini.'
-                        : 'Praktikan yang hadir bisa mengirim ulasan setelah sesi ditutup.'}
-                    </Text>
-                  ) : (
-                    <>
-                      <View style={styles.pillChartRow}>
-                        <View style={styles.pillTrack}>
-                          <View
-                            style={[
-                              styles.pillFill,
-                              styles.pillFillPos,
-                              { height: `${pillHeight(summaryState.value.positiveCount)}%` },
-                            ]}
-                          >
-                            <Text style={styles.pillCountLight}>
-                              {summaryState.value.positiveCount}
-                            </Text>
-                            <Text style={styles.pillLabelLight}>Positif · {positivePct}%</Text>
-                          </View>
-                        </View>
-                        <View style={styles.pillTrack}>
-                          <View
-                            style={[
-                              styles.pillFill,
-                              styles.pillFillNeu,
-                              { height: `${pillHeight(summaryState.value.neutralCount)}%` },
-                            ]}
-                          >
-                            <Text style={styles.pillCountLight}>
-                              {summaryState.value.neutralCount}
-                            </Text>
-                            <Text style={styles.pillLabelLight}>Netral</Text>
-                          </View>
-                        </View>
-                        <View style={styles.pillTrack}>
-                          <View
-                            style={[
-                              styles.pillFill,
-                              styles.pillFillNeg,
-                              { height: `${pillHeight(summaryState.value.negativeCount)}%` },
-                            ]}
-                          >
-                            <DiagonalHatchOverlay tone="danger" size={140} />
-                            <Text style={styles.pillCountNeg}>
-                              {summaryState.value.negativeCount}
-                            </Text>
-                            <Text style={styles.pillLabelNeg}>Negatif</Text>
-                          </View>
-                        </View>
-                      </View>
-                      {summaryState.value.pendingCount > 0 || summaryState.value.failedCount > 0 ? (
-                        <View style={styles.summaryFooter}>
-                          {summaryState.value.pendingCount > 0 ? (
-                            <Text style={styles.summaryFootText}>
-                              {summaryState.value.pendingCount} menunggu analisis
-                            </Text>
-                          ) : null}
-                          {summaryState.value.failedCount > 0 ? (
-                            <Text style={styles.summaryFootText}>
-                              {summaryState.value.failedCount} gagal dianalisis
-                            </Text>
-                          ) : null}
-                        </View>
+                <>
+                  <View style={styles.summaryCard}>
+                    <View style={styles.sectionHeader}>
+                      <Text accessibilityRole="header" style={styles.sectionTitle}>
+                        Sentimen ulasan mahasiswa
+                      </Text>
+                      {!summaryState.loading && !summaryState.error && totalReviews > 0 ? (
+                        <Text style={styles.countBadge}>{totalReviews} ulasan</Text>
                       ) : null}
-                    </>
-                  )}
-                </View>
+                    </View>
+                    {summaryState.loading ? (
+                      <Loading label="Memuat ringkasan…" />
+                    ) : summaryState.error ? (
+                      <LoadError message={summaryState.error} retry={summaryState.retry} />
+                    ) : totalReviews === 0 ? (
+                      <Text style={styles.emptyHint}>
+                        {session.status === 'closed'
+                          ? 'Belum ada ulasan yang dikirim untuk sesi ini.'
+                          : 'Praktikan yang hadir bisa mengirim ulasan setelah sesi dibuka atau selesai.'}
+                      </Text>
+                    ) : (
+                      <>
+                        <View style={styles.pillChartRow}>
+                          <View style={styles.pillTrack}>
+                            <View
+                              style={[
+                                styles.pillFill,
+                                styles.pillFillPos,
+                                { height: `${pillHeight(summaryState.value.positiveCount)}%` },
+                              ]}
+                            >
+                              <Text style={styles.pillCountLight}>
+                                {summaryState.value.positiveCount}
+                              </Text>
+                              <Text style={styles.pillLabelLight}>Positif · {positivePct}%</Text>
+                            </View>
+                          </View>
+                          <View style={styles.pillTrack}>
+                            <View
+                              style={[
+                                styles.pillFill,
+                                styles.pillFillNeu,
+                                { height: `${pillHeight(summaryState.value.neutralCount)}%` },
+                              ]}
+                            >
+                              <Text style={styles.pillCountLight}>
+                                {summaryState.value.neutralCount}
+                              </Text>
+                              <Text style={styles.pillLabelLight}>Netral</Text>
+                            </View>
+                          </View>
+                          <View style={styles.pillTrack}>
+                            <View
+                              style={[
+                                styles.pillFill,
+                                styles.pillFillNeg,
+                                { height: `${pillHeight(summaryState.value.negativeCount)}%` },
+                              ]}
+                            >
+                              <DiagonalHatchOverlay tone="danger" size={140} />
+                              <Text style={styles.pillCountNeg}>
+                                {summaryState.value.negativeCount}
+                              </Text>
+                              <Text style={styles.pillLabelNeg}>Negatif</Text>
+                            </View>
+                          </View>
+                        </View>
+                        {summaryState.value.pendingCount > 0 || summaryState.value.failedCount > 0 ? (
+                          <View style={styles.summaryFooter}>
+                            {summaryState.value.pendingCount > 0 ? (
+                              <Text style={styles.summaryFootText}>
+                                {summaryState.value.pendingCount} menunggu analisis
+                              </Text>
+                            ) : null}
+                            {summaryState.value.failedCount > 0 ? (
+                              <Text style={styles.summaryFootText}>
+                                {summaryState.value.failedCount} gagal dianalisis
+                              </Text>
+                            ) : null}
+                          </View>
+                        ) : null}
+                      </>
+                    )}
+                  </View>
+
+                  <View style={styles.summaryCard}>
+                    <View style={styles.sectionHeader}>
+                      <Text accessibilityRole="header" style={styles.sectionTitle}>
+                        Ulasan praktikan
+                      </Text>
+                      {!reviewsState.loading && !reviewsState.error && reviewsState.value.length > 0 ? (
+                        <Text style={styles.countBadge}>{reviewsState.value.length} ulasan</Text>
+                      ) : null}
+                    </View>
+                    {reviewsState.loading ? (
+                      <Loading label="Memuat daftar ulasan…" />
+                    ) : reviewsState.error ? (
+                      <LoadError message={reviewsState.error} retry={reviewsState.retry} />
+                    ) : reviewsState.value.length === 0 ? (
+                      <Text style={styles.emptyHint}>
+                        Belum ada ulasan praktikan yang masuk untuk sesi ini.
+                      </Text>
+                    ) : (
+                      <View style={styles.reviewList}>
+                        {reviewsState.value.map((review) => {
+                          const author = reviewAuthor(review);
+                          const badge = reviewSentimentBadge(review);
+                          const isLong = review.text.length > 110 || review.text.includes('\n');
+                          const timeLabel = formatReviewTime(review, session.timeZone);
+                          return (
+                            <Pressable
+                              key={review.id}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Lihat ulasan dari ${author.name}`}
+                              onPress={() => setSelectedReview(review)}
+                              style={({ pressed }) => [styles.reviewCard, pressed && styles.pressed]}
+                            >
+                              <View style={styles.reviewCardHeader}>
+                                <View style={styles.reviewAuthor}>
+                                  <Text style={styles.studentName} numberOfLines={1}>
+                                    {author.name}
+                                  </Text>
+                                  {author.nim ? (
+                                    <Text style={styles.reviewMeta}>NIM {author.nim}</Text>
+                                  ) : null}
+                                </View>
+                                <Text style={[styles.sentimentBadge, badge.style]}>
+                                  {badge.label}
+                                </Text>
+                              </View>
+                              <Text
+                                style={styles.reviewPreviewText}
+                                numberOfLines={3}
+                                ellipsizeMode="tail"
+                              >
+                                {review.text}
+                              </Text>
+                              <View style={styles.reviewCardFooter}>
+                                <Text style={styles.reviewTime}>{timeLabel}</Text>
+                                <Text style={styles.reviewReadMore}>
+                                  {isLong ? 'Baca selengkapnya →' : 'Lihat detail →'}
+                                </Text>
+                              </View>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                </>
               )}
             </>
           )}
         </View>
       </ScrollView>
 
-      {classroom && session?.status === 'scheduled' && editingSessionId === session.id ? (
-        <SessionScheduleForm
-          classInfo={classroom}
-          session={session}
-          onClose={() => setEditingSessionId(null)}
-          dialog={{ title: 'Edit Jadwal Sesi', subtitle: session.module }}
-        />
-      ) : null}
+      <BottomSheetModal
+        visible={!!selectedReview && !!selectedAuthor && !!session}
+        title={selectedAuthor?.name ?? 'Ulasan praktikan'}
+        subtitle={selectedAuthor?.nim ? `NIM ${selectedAuthor.nim}` : session?.module}
+        onClose={() => setSelectedReview(null)}
+      >
+        {selectedReview && selectedBadge && session ? (
+          <>
+            <View style={styles.reviewModalMeta}>
+              <Text style={[styles.sentimentBadge, selectedBadge.style]}>
+                {selectedBadge.label}
+              </Text>
+              <Text style={styles.reviewTime}>
+                {formatReviewTime(selectedReview, session.timeZone)}
+              </Text>
+            </View>
+            <ScrollView style={styles.reviewModalBody} showsVerticalScrollIndicator>
+              <Text style={styles.reviewModalText}>{selectedReview.text}</Text>
+            </ScrollView>
+            <View style={styles.modalActions}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setSelectedReview(null)}
+                style={styles.primaryButton}
+              >
+                <Text style={styles.primaryButtonText}>Tutup</Text>
+              </Pressable>
+            </View>
+          </>
+        ) : null}
+      </BottomSheetModal>
+
       <BottomSheetModal
         visible={!!confirmStatus && !!session}
         title={confirmStatus === 'open' ? 'Buka sesi sekarang?' : 'Tutup sesi sekarang?'}
@@ -445,11 +546,9 @@ export default function AssistantSessionRoute() {
         }}
       >
         <Text style={styles.description}>
-          {confirmStatus === 'open' && openingConfirmation
-            ? 'Batas toleransi sesi sudah lewat. Praktikan yang presensi sekarang akan tercatat terlambat.'
-            : confirmStatus === 'open'
-              ? 'Praktikan aktif di kelas dapat melakukan presensi setelah sesi dibuka.'
-              : 'Sesi yang sudah selesai tidak dapat dibuka kembali. Rekap presensi dan ulasan tetap tersedia.'}
+          {confirmStatus === 'open'
+            ? 'Praktikan aktif di kelas dapat melakukan presensi setelah sesi dibuka.'
+            : 'Sesi yang sudah selesai tidak dapat dibuka kembali. Rekap presensi dan ulasan tetap tersedia.'}
         </Text>
         {actionError ? (
           <Text accessibilityRole="alert" style={styles.errorText}>
@@ -460,15 +559,10 @@ export default function AssistantSessionRoute() {
           <Pressable
             accessibilityRole="button"
             disabled={submitting}
-            onPress={() => {
-              dismissConfirmation();
-              if (openingConfirmation && session) setEditingSessionId(session.id);
-            }}
+            onPress={dismissConfirmation}
             style={styles.cancelButton}
           >
-            <Text style={styles.cancelText}>
-              {openingConfirmation ? 'Edit Jadwal Sesi' : 'Batal'}
-            </Text>
+            <Text style={styles.cancelText}>Batal</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -489,11 +583,7 @@ export default function AssistantSessionRoute() {
                   confirmStatus === 'close' ? styles.dangerButtonText : styles.primaryButtonText
                 }
               >
-                {confirmStatus === 'open'
-                  ? openingConfirmation
-                    ? 'Tetap Buka Sesi'
-                    : 'Buka sesi'
-                  : 'Tutup sesi'}
+                {confirmStatus === 'open' ? 'Buka sesi' : 'Tutup sesi'}
               </Text>
             )}
           </Pressable>

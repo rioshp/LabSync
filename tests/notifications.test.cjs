@@ -4,7 +4,7 @@ const { loadTypeScript } = require('./load-typescript.cjs');
 
 test('open notification fires only for the transaction that changes session status', async () => {
   const results = [
-    { openingConfirmation: 'confirm' },
+    { status: 'open', changed: false },
     { status: 'open', changed: true },
     { status: 'open', changed: false },
   ];

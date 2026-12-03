@@ -18,6 +18,7 @@ import {
   subscribeClassSessions,
   subscribeSchedule,
   subscribeSessionAttendance,
+  subscribeSessionReviews,
   subscribeSessionReviewSummary,
   subscribeStudentClasses,
 } from './listeners';
@@ -27,6 +28,7 @@ import type {
   AttendanceRecord,
   Enrollment,
   ReviewSummary,
+  SessionReview,
 } from './types';
 
 type Subscribe<T> = (
@@ -197,6 +199,22 @@ export function useSessionReviewSummary(
     [uid, classId, sessionId],
   );
   return useLive(key, subscribe, EMPTY_SUMMARY);
+}
+
+export function useSessionReviews(
+  uid: string | undefined,
+  classId: string | null,
+  sessionId: string | null,
+) {
+  const key = uid && classId && sessionId ? `${uid}:${classId}:${sessionId}` : '';
+  const subscribe = useCallback<Subscribe<SessionReview[]>>(
+    (onChange, onError) =>
+      uid && classId && sessionId
+        ? subscribeSessionReviews(classId, sessionId, onChange, onError)
+        : () => {},
+    [uid, classId, sessionId],
+  );
+  return useLive(key, subscribe, EMPTY_ARRAY);
 }
 
 export function useStudentClasses(uid: string | undefined) {

@@ -231,10 +231,10 @@ test('profile edits move the NIM claim atomically and preserve the last valid pr
   await student.updateAccountProfile('Praktikan A', '260001');
 });
 
-async function setPolicy(radiusMeters) {
+async function setPolicy(radiusMeters, gracePeriodMinutes = 15) {
   return setDoc(doc(aslab.db, 'settings', 'practicumPolicy'), {
     radiusMeters,
-    gracePeriodMinutes: 15,
+    gracePeriodMinutes,
     fineAmount: 10_000,
     updatedAt: firestore.serverTimestamp(),
     updatedBy: aslab.uid,
@@ -358,8 +358,12 @@ test('two clients see open, check-in and close; concurrent check-in creates a si
     text: 'Alhamdulillah penyampaian materi sangat jelas dan mudah dipahami, terima kasih pak.',
   });
   const review = doc(student.db, 'reviews', sessionId + '~' + student.uid);
-  assert.equal((await getDocFromServer(review)).data().studentUid, student.uid);
-  await assert.rejects(getDocFromServer(doc(assistant.db, review.path)), denied);
+  const reviewData = (await getDocFromServer(review)).data();
+  assert.equal(reviewData.studentUid, student.uid);
+  assert.equal(reviewData.studentNameSnapshot, 'Praktikan A');
+  assert.equal(reviewData.nimSnapshot, '260001');
+  assert.equal((await getDocFromServer(doc(assistant.db, review.path))).data().text, reviewData.text);
+  await assert.rejects(getDocFromServer(doc(outsider.db, review.path)), denied);
   const finished = await observe(
     review,
     (snapshot) => snapshot.data()?.analysisStatus === 'succeeded',
@@ -495,29 +499,43 @@ test('only the winning check-in contributes to a session closing concurrently', 
 });
 
 test('a late check-in after a rejected permit commits the fine and recap together', async () => {
-  await setPolicy(50);
-  const ids = await locationFixture(Date.now() - 20 * 60_000);
-  const permit = await student.mutate('submitPermit', {
-    ...ids,
-    reason: 'Saya perlu izin untuk mengikuti kegiatan lain.',
-  });
-  await otherAssistant.mutate('decidePermit', {
-    permitId: permit.id,
-    decision: 'rejected',
-    decisionNote: 'Tetap hadir.',
-  });
-  const opening = await otherAssistant.mutate('openSession', ids);
-  assert.equal(typeof opening.openingConfirmation, 'string');
-  await otherAssistant.mutate('openSession', {
-    ...ids,
-    openingConfirmation: opening.openingConfirmation,
-  });
-  const { fineId } = await student.mutate('checkIn', ids);
-  const fine = (await getDocFromServer(doc(student.db, 'fines', fineId))).data();
-  assert.equal(fine.amount, 10_000);
+  await setPolicy(50, 0);
+  try {
+    const ids = await locationFixture(Date.now() - 20 * 60_000);
+    const permit = await student.mutate('submitPermit', {
+      ...ids,
+      reason: 'Saya perlu izin untuk mengikuti kegiatan lain.',
+    });
+    await otherAssistant.mutate('decidePermit', {
+      permitId: permit.id,
+      decision: 'rejected',
+      decisionNote: 'Tetap hadir.',
+    });
+    await otherAssistant.mutate('openSession', ids);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const { fineId } = await student.mutate('checkIn', ids);
+    const fine = (await getDocFromServer(doc(student.db, 'fines', fineId))).data();
+    assert.equal(fine.amount, 10_000);
+    await assistant.mutate('closeSession', ids);
+    const closed = (await getDocFromServer(doc(student.db, 'sessions', ids.sessionId))).data();
+    assert.deepEqual([closed.presentCount, closed.lateCount, closed.excusedCount], [1, 1, 0]);
+  } finally {
+    await setPolicy(50, 15);
+  }
+});
+
+test('a check-in right after opening a session past its scheduled start is on time', async () => {
+  await setPolicy(50, 15);
+  const ids = await locationFixture(Date.now() - 30 * 60_000);
+  await otherAssistant.mutate('openSession', ids);
+  const { id, fineId } = await student.mutate('checkIn', ids);
+  assert.equal(fineId, null);
+  const attendance = (await getDocFromServer(doc(student.db, 'attendances', id))).data();
+  assert.equal(attendance.attendanceStatus, 'on_time');
+  assert.equal(attendance.lateMinutes, 0);
   await assistant.mutate('closeSession', ids);
   const closed = (await getDocFromServer(doc(student.db, 'sessions', ids.sessionId))).data();
-  assert.deepEqual([closed.presentCount, closed.lateCount, closed.excusedCount], [1, 1, 0]);
+  assert.deepEqual([closed.presentCount, closed.lateCount, closed.excusedCount], [1, 0, 0]);
 });
 
 test('lab CRUD is role-scoped and projections publish every session transition atomically', async () => {

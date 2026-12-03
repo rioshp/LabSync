@@ -283,6 +283,92 @@ export const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
+  reviewList: {
+    gap: 10,
+  },
+  reviewCard: {
+    backgroundColor: BrandColors.pageBackground,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    padding: 13,
+    gap: 8,
+  },
+  reviewCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  reviewAuthor: {
+    flex: 1,
+    gap: 2,
+  },
+  reviewMeta: {
+    color: BrandColors.muted,
+    fontSize: 12,
+  },
+  reviewPreviewText: {
+    color: BrandColors.ink,
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  reviewCardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  reviewTime: {
+    color: BrandColors.muted,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  reviewReadMore: {
+    color: BrandColors.ink,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  sentimentBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    fontSize: 11,
+    fontWeight: '800',
+    overflow: 'hidden',
+  },
+  sentimentPositive: {
+    color: BrandColors.paper,
+    backgroundColor: BrandColors.ink,
+  },
+  sentimentNeutral: {
+    color: BrandColors.paper,
+    backgroundColor: BrandColors.neutralMid,
+  },
+  sentimentNegative: {
+    color: BrandColors.danger,
+    backgroundColor: BrandColors.dangerSoft,
+    borderWidth: 1,
+    borderColor: BrandColors.danger,
+  },
+  sentimentMuted: {
+    color: BrandColors.muted,
+    backgroundColor: BrandColors.soft,
+  },
+  reviewModalMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  reviewModalBody: {
+    maxHeight: 340,
+  },
+  reviewModalText: {
+    color: BrandColors.ink,
+    fontSize: 14,
+    lineHeight: 22,
+  },
   actionRow: {
     marginTop: 2,
   },

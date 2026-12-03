@@ -62,4 +62,15 @@ export type ReviewSummary = {
   pendingCount: number;
 };
 
+export type SessionReview = {
+  id: string;
+  studentUid: string;
+  studentNameSnapshot?: string;
+  nimSnapshot?: string;
+  text: string;
+  submittedAt: Timestamp;
+  sentiment: 'positive' | 'neutral' | 'negative' | null;
+  analysisStatus: 'pending' | 'processing' | 'succeeded' | 'failed';
+};
+
 export type ScheduleState = { sessions: AcademicSession[]; loading: boolean };
