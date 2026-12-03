@@ -6,12 +6,38 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ScreenBackdrop } from '@/components/labsync-brand';
 import { BrandColors, SessionStatusStyles } from '@/constants/theme';
-import { formatDateTime } from '@/features/academic/time';
+import { classLocalDateTime } from '@/features/academic/time';
 import { permitStatuses, useLive, type Permit } from '@/features/participation/data';
 import { Card, Feedback, styles as ui } from '@/features/participation/ui';
 import { useAuth } from '@/hooks/useAuth';
 import type { ManagedClass } from '@/lib/classes';
 import { formatRupiah, type DashboardSession, type DashboardTimestamp } from './period';
+
+function tzShortLabel(tz: string) {
+  if (tz === 'Asia/Jakarta' || tz === 'Asia/Pontianak') return 'WIB';
+  if (tz === 'Asia/Makassar') return 'WITA';
+  if (tz === 'Asia/Jayapura') return 'WIT';
+  return tz;
+}
+
+function formatSessionWindow(startsAtMs: number, endsAtMs: number, tz: string, statusLabel: string) {
+  const startDate = new Date(startsAtMs);
+  const startLocal = classLocalDateTime(startDate, tz);
+  const endLocal = classLocalDateTime(new Date(endsAtMs), tz);
+  const dayText = startDate.toLocaleDateString('id-ID', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: tz,
+  });
+  return `${dayText} · ${startLocal.time} – ${endLocal.time} ${tzShortLabel(tz)} · ${statusLabel}`;
+}
+
+function formatCheckInTime(ms: number, tz: string) {
+  const localTime = classLocalDateTime(new Date(ms), tz);
+  return `${localTime.time} ${tzShortLabel(tz)}`;
+}
 
 type SessionAttendanceItem = {
   id: string;
@@ -107,20 +133,21 @@ export function AslabSessionDetail() {
                 size={18}
               />
             </Pressable>
-            <View style={local.badgeRow}>
-              <Text style={local.readOnlyPill}>Hanya Baca</Text>
-              {statusStyle ? <Text style={local.bandStatusPill}>{statusStyle.label}</Text> : null}
-            </View>
+            <Text style={local.readOnlyPill}>Hanya Baca</Text>
           </View>
           <Text style={local.bandEyebrow}>
             {cls ? `${cls.courseName.toUpperCase()} · ${cls.name.toUpperCase()}` : 'DETAIL SESI'}
             {session ? ` · ${session.room.toUpperCase()}` : ''}
           </Text>
           <Text style={local.bandTitle}>{session?.moduleTitle ?? 'Detail Sesi'}</Text>
-          {session ? (
+          {session && statusStyle ? (
             <Text style={local.bandSubtitle}>
-              {formatDateTime(new Date(session.startsAt.toMillis()), tz)} –{' '}
-              {formatDateTime(new Date(session.endsAt.toMillis()), tz)}
+              {formatSessionWindow(
+                session.startsAt.toMillis(),
+                session.endsAt.toMillis(),
+                tz,
+                statusStyle.label,
+              )}
             </Text>
           ) : (
             <Text style={local.bandSubtitle}>Ringkasan presensi dan izin (hanya baca)</Text>
@@ -137,15 +164,15 @@ export function AslabSessionDetail() {
               <View style={local.summaryRow}>
                 <View style={local.summaryBox}>
                   <Text style={local.summaryVal}>{onTimeCount}</Text>
-                  <Text style={ui.muted}>Tepat Waktu</Text>
+                  <Text style={local.summaryLabel}>Tepat Waktu</Text>
                 </View>
                 <View style={local.summaryBox}>
                   <Text style={local.summaryVal}>{lateCount}</Text>
-                  <Text style={ui.muted}>Terlambat</Text>
+                  <Text style={local.summaryLabel}>Terlambat</Text>
                 </View>
                 <View style={local.summaryBox}>
                   <Text style={local.summaryVal}>{approvedPermits}</Text>
-                  <Text style={ui.muted}>Izin Disetujui</Text>
+                  <Text style={local.summaryLabel}>Izin</Text>
                 </View>
               </View>
 
@@ -156,22 +183,26 @@ export function AslabSessionDetail() {
                   attendances.map((item, idx) => {
                     const isLate = item.attendanceStatus === 'late';
                     const num = String(idx + 1).padStart(2, '0');
+                    const lateLabel =
+                      isLate && item.fineId && typeof item.fineAmount === 'number'
+                        ? `Terlambat · ${formatRupiah(item.fineAmount)}`
+                        : isLate
+                          ? `Terlambat ${item.lateMinutes ?? 0}m`
+                          : 'Tepat Waktu';
                     return (
-                      <View key={item.id} style={local.rowCard}>
-                        <View style={local.rowBetween}>
+                      <View
+                        key={item.id}
+                        style={[local.itemRow, idx === 0 && local.itemRowFirst]}
+                      >
+                        <View style={local.itemLeft}>
                           <Text style={local.nameText}>
-                            {num} · {item.studentNameSnapshot} ({item.nimSnapshot})
+                            {num} · {item.studentNameSnapshot}
                           </Text>
-                          <Text style={isLate ? ui.badgeDanger : ui.badge}>
-                            {isLate ? `Terlambat ${item.lateMinutes ?? 0}m` : 'Tepat Waktu'}
+                          <Text style={local.microText}>
+                            {item.nimSnapshot} · {formatCheckInTime(item.checkedInAt.toMillis(), tz)}
                           </Text>
                         </View>
-                        <Text style={ui.muted}>
-                          Check-in: {formatDateTime(new Date(item.checkedInAt.toMillis()), tz)}
-                          {isLate && item.fineId && typeof item.fineAmount === 'number'
-                            ? ` · Denda ${formatRupiah(item.fineAmount)}`
-                            : ''}
-                        </Text>
+                        <Text style={isLate ? local.latePill : local.onTimePill}>{lateLabel}</Text>
                       </View>
                     );
                   })
@@ -182,28 +213,31 @@ export function AslabSessionDetail() {
                 {permits.length === 0 ? (
                   <Text style={ui.muted}>Tidak ada pengajuan izin pada sesi ini.</Text>
                 ) : (
-                  permits.map((permit) => (
-                    <View key={permit.id} style={local.rowCard}>
-                      <View style={local.rowBetween}>
+                  permits.map((permit, idx) => (
+                    <View
+                      key={permit.id}
+                      style={[local.itemRow, idx === 0 && local.itemRowFirst]}
+                    >
+                      <View style={local.itemLeft}>
                         <Text style={local.nameText}>
                           {permit.studentNameSnapshot} ({permit.nimSnapshot})
                         </Text>
-                        <Text
-                          style={
-                            permit.status === 'approved'
-                              ? ui.badge
-                              : permit.status === 'rejected'
-                                ? ui.badgeDanger
-                                : ui.badgeSoft
-                          }
-                        >
-                          {permitStatuses[permit.status]}
-                        </Text>
+                        <Text style={local.microText}>{permit.reason}</Text>
+                        {permit.decisionNote ? (
+                          <Text style={local.microText}>Catatan: {permit.decisionNote}</Text>
+                        ) : null}
                       </View>
-                      <Text style={ui.text}>{permit.reason}</Text>
-                      {permit.decisionNote ? (
-                        <Text style={ui.muted}>Catatan: {permit.decisionNote}</Text>
-                      ) : null}
+                      <Text
+                        style={
+                          permit.status === 'approved'
+                            ? local.onTimePill
+                            : permit.status === 'rejected'
+                              ? local.latePill
+                              : local.softPill
+                        }
+                      >
+                        {permitStatuses[permit.status]}
+                      </Text>
                     </View>
                   ))
                 )}
@@ -237,27 +271,12 @@ const local = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
   readOnlyPill: {
     fontSize: 11,
     fontWeight: '700',
     color: BrandColors.soft,
     backgroundColor: BrandColors.inkSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  bandStatusPill: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: BrandColors.ink,
-    backgroundColor: BrandColors.paper,
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 5,
     borderRadius: 999,
     overflow: 'hidden',
@@ -286,7 +305,7 @@ const local = StyleSheet.create({
   },
   summaryRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
   },
   summaryBox: {
     flex: 1,
@@ -294,22 +313,42 @@ const local = StyleSheet.create({
     borderRadius: 18,
     borderWidth: 1,
     borderColor: BrandColors.line,
-    padding: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
     alignItems: 'center',
     gap: 2,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 1,
   },
   summaryVal: {
     fontSize: 20,
     fontWeight: '800',
     color: BrandColors.ink,
   },
-  rowCard: {
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: BrandColors.line,
-    backgroundColor: BrandColors.pageBackground,
-    padding: 12,
-    gap: 4,
+  summaryLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: BrandColors.muted,
+  },
+  itemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: BrandColors.line,
+  },
+  itemRowFirst: {
+    paddingTop: 2,
+    borderTopWidth: 0,
+  },
+  itemLeft: {
+    flex: 1,
+    gap: 2,
   },
   rowBetween: {
     flexDirection: 'row',
@@ -318,9 +357,44 @@ const local = StyleSheet.create({
     gap: 8,
   },
   nameText: {
-    flex: 1,
     fontSize: 14,
     fontWeight: '700',
     color: BrandColors.ink,
+  },
+  microText: {
+    fontSize: 12,
+    color: BrandColors.muted,
+  },
+  onTimePill: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: BrandColors.paper,
+    backgroundColor: BrandColors.ink,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  latePill: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: BrandColors.ink,
+    backgroundColor: BrandColors.paper,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  softPill: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: BrandColors.ink,
+    backgroundColor: BrandColors.soft,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    overflow: 'hidden',
   },
 });

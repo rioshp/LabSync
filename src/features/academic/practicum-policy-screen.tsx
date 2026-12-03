@@ -62,7 +62,7 @@ export default function PracticumPolicyScreen() {
   }
 
   return (
-    <Page detail title="Kebijakan presensi" subtitle="Berlaku untuk semua lab dan kelas.">
+    <Page detail title="Kebijakan presensi" subtitle="Berlaku untuk semua lab dan kelas." backdrop="topo">
       <Feedback {...policy} retry={() => setAttempt((value) => value + 1)} />
       {!policy.loading && !policy.error ? (
         <>
