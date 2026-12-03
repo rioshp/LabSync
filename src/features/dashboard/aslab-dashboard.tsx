@@ -1,8 +1,10 @@
 import { router } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useMemo, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AuthButton } from '@/components/auth-screen';
+import { CornerDotAccent } from '@/components/labsync-brand';
 import { BrandColors, SessionStatusStyles } from '@/constants/theme';
 import { formatDateTime } from '@/features/academic/time';
 import { Card, Feedback, Page, styles as ui } from '@/features/participation/ui';
@@ -13,8 +15,8 @@ import {
   formatRupiah,
   getPeriodBounds,
   shiftAnchorDate,
-  type ClassActivityStatus,
   type DashboardPeriod,
+  type DashboardSession,
   type FinanceHistoryItem,
 } from './period';
 
@@ -49,12 +51,6 @@ const PERIOD_OPTIONS: { id: DashboardPeriod; label: string }[] = [
   { id: 'week', label: 'Minggu' },
   { id: 'month', label: 'Bulan' },
 ];
-
-const ACTIVITY_BADGE: Record<ClassActivityStatus, { label: string; style: 'dark' | 'soft' | 'muted' }> = {
-  live: { label: 'Sedang Berlangsung', style: 'dark' },
-  scheduled: { label: 'Terjadwal', style: 'soft' },
-  idle: { label: 'Tidak Ada Kegiatan', style: 'muted' },
-};
 
 const FINANCE_STATUS: Record<
   FinanceHistoryItem['status'],
@@ -95,6 +91,24 @@ export function AslabDashboard() {
   );
 
   const hasAnyLabOrClass = data.labs.length > 0 || data.classes.length > 0;
+  const sessionsByClass = useMemo(() => {
+    const map = new Map<string, DashboardSession[]>();
+    const seen = new Set<string>();
+    for (const session of [...metrics.liveAndUpcomingSessions, ...metrics.pastSessions]) {
+      if (seen.has(session.id)) continue;
+      seen.add(session.id);
+      const list = map.get(session.classId) ?? [];
+      list.push(session);
+      map.set(session.classId, list);
+    }
+    return map;
+  }, [metrics.liveAndUpcomingSessions, metrics.pastSessions]);
+
+  const orphanClassIds = useMemo(() => {
+    const activeIds = new Set(metrics.classActivities.map((item) => item.classId));
+    return [...sessionsByClass.keys()].filter((classId) => !activeIds.has(classId));
+  }, [metrics.classActivities, sessionsByClass]);
+
   const openCalendar = () => {
     setPickerMonth({ year: anchorDate.getFullYear(), month: anchorDate.getMonth() });
     setPickerOpen(true);
@@ -328,208 +342,246 @@ export function AslabDashboard() {
             </View>
           </View>
 
-          <Card title="Status Kegiatan Lab & Kelas">
-            {metrics.classActivities.length === 0 ? (
-              <Text style={ui.muted}>Belum ada kelas aktif.</Text>
-            ) : (
-              metrics.classActivities.map((item, idx) => {
-                const badge = ACTIVITY_BADGE[item.activityStatus];
+          <Text style={local.sectionEyebrow}>
+            STATUS KEGIATAN LAB & KELAS ({metrics.classActivities.length})
+          </Text>
+
+          {metrics.classActivities.length === 0 && orphanClassIds.length === 0 ? (
+            <Card title="Belum ada kelas aktif">
+              <Text style={ui.muted}>
+                Tambahkan kelas praktikum di tab Lab & Kelas untuk mulai memantau kegiatan.
+              </Text>
+            </Card>
+          ) : (
+            <>
+              {metrics.classActivities.map((item, idx) => {
                 const indexLabel = String(idx + 1).padStart(2, '0');
+                const classSessions = sessionsByClass.get(item.classId) ?? [];
+                const hasLive = item.activityStatus === 'live';
+                const hasScheduled = item.activityStatus === 'scheduled';
+                const hasAnySession = classSessions.length > 0;
+                const badgeLabel = hasLive
+                  ? '● Terbuka'
+                  : hasScheduled
+                    ? 'Terjadwal'
+                    : hasAnySession
+                      ? `${classSessions.length} Sesi`
+                      : 'Tidak Ada Kegiatan';
+
                 return (
-                  <Pressable
+                  <View
                     key={item.classId}
-                    accessibilityRole="button"
-                    onPress={() =>
-                      router.push({ pathname: '/aslab/class-detail', params: { id: item.classId } })
-                    }
-                    style={({ pressed }) => [local.subCard, pressed && ui.pressed]}
+                    style={[local.activityCard, hasLive && local.activityCardLive]}
                   >
-                    <View style={local.rowBetween}>
-                      <View style={local.flexOne}>
-                        <View style={local.indexRow}>
-                          <Text style={local.indexPill}>{indexLabel}</Text>
-                          <Text style={local.itemTitle}>
-                            {item.courseName} · {item.className}
-                          </Text>
+                    {hasLive ? <CornerDotAccent /> : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Buka detail kelas ${item.className}`}
+                      onPress={() =>
+                        router.push({ pathname: '/aslab/class-detail', params: { id: item.classId } })
+                      }
+                      style={({ pressed }) => [local.activityHeader, pressed && ui.pressed]}
+                    >
+                      <View style={local.rowBetween}>
+                        <View style={local.indexBadge}>
+                          <Text style={local.indexBadgeText}>{indexLabel}</Text>
                         </View>
-                        <Text style={ui.muted}>
-                          {item.labName}
-                          {item.labDescription ? ` (${item.labDescription})` : ''}
+                        <Text
+                          style={
+                            hasLive
+                              ? ui.badge
+                              : hasScheduled || hasAnySession
+                                ? ui.badgeSoft
+                                : local.badgeNeutral
+                          }
+                        >
+                          {badgeLabel}
                         </Text>
                       </View>
-                      <Text
-                        style={
-                          badge.style === 'dark'
-                            ? ui.badge
-                            : badge.style === 'soft'
-                              ? ui.badgeSoft
-                              : local.badgeNeutral
-                        }
-                      >
-                        {badge.label}
+                      <Text style={local.activityTitle}>
+                        {item.courseName} · {item.className}
                       </Text>
-                    </View>
-                    <Text style={ui.muted}>
-                      {item.studentCount} praktikan aktif
-                      {item.activeSession
-                        ? ` · ${item.activeSession.moduleTitle} (${formatDateTime(
-                            new Date(item.activeSession.startsAt.toMillis()),
-                            item.timeZone,
-                          )})`
-                        : ''}
-                    </Text>
-                  </Pressable>
-                );
-              })
-            )}
-          </Card>
+                      <View style={local.metaRow}>
+                        <SymbolView
+                          name={{ ios: 'mappin.and.ellipse', android: 'place', web: 'place' } as never}
+                          size={13}
+                          tintColor={BrandColors.muted}
+                        />
+                        <Text style={local.metaText}>
+                          {item.labName} · {item.studentCount} praktikan aktif
+                        </Text>
+                      </View>
+                    </Pressable>
 
-          <Card title="Jadwal Berlangsung & Akan Datang">
-            {metrics.liveAndUpcomingSessions.length === 0 ? (
-              <Text style={ui.muted}>Tidak ada sesi berlangsung atau terjadwal pada periode ini.</Text>
-            ) : (
-              metrics.liveAndUpcomingSessions.map((session) => {
-                const cls = metrics.classById.get(session.classId);
-                const lab = session.labId ? metrics.labById.get(session.labId) : undefined;
-                const statusStyle = SessionStatusStyles[session.status];
+                    {classSessions.length > 0 ? (
+                      <View style={local.sessionList}>
+                        {classSessions.map((session) => {
+                          const statusStyle = SessionStatusStyles[session.status];
+                          const isOpen = session.status === 'open';
+                          const hasCounts =
+                            typeof session.presentCount === 'number' ||
+                            typeof session.lateCount === 'number' ||
+                            typeof session.excusedCount === 'number';
+                          return (
+                            <Pressable
+                              key={session.id}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Buka detail sesi ${session.moduleTitle}`}
+                              onPress={() =>
+                                router.push({
+                                  pathname: '/aslab/sesi-detail',
+                                  params: { sessionId: session.id },
+                                })
+                              }
+                              style={({ pressed }) => [
+                                local.sessionTile,
+                                isOpen && local.sessionTileOpen,
+                                pressed && ui.pressed,
+                              ]}
+                            >
+                              <View style={local.rowBetween}>
+                                <Text numberOfLines={1} style={local.sessionTitle}>
+                                  {session.moduleTitle}
+                                </Text>
+                                <Text
+                                  style={[
+                                    local.statusPill,
+                                    {
+                                      backgroundColor: statusStyle.bg,
+                                      borderColor: statusStyle.border,
+                                      color: statusStyle.text,
+                                    },
+                                  ]}
+                                >
+                                  {isOpen ? `● ${statusStyle.label}` : statusStyle.label}
+                                </Text>
+                              </View>
+                              <View style={local.metaRow}>
+                                <SymbolView
+                                  name={{ ios: 'clock', android: 'schedule', web: 'schedule' } as never}
+                                  size={13}
+                                  tintColor={BrandColors.muted}
+                                />
+                                <Text style={local.metaText}>
+                                  {formatDateTime(
+                                    new Date(session.startsAt.toMillis()),
+                                    item.timeZone,
+                                  )}
+                                </Text>
+                              </View>
+                              {session.status === 'closed' || isOpen ? (
+                                <Text style={local.recapLine}>
+                                  {hasCounts
+                                    ? `Tepat Waktu: ${session.presentCount ?? 0} · Terlambat: ${session.lateCount ?? 0} · Izin: ${session.excusedCount ?? 0}`
+                                    : 'Ketuk untuk lihat detail presensi'}
+                                </Text>
+                              ) : null}
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
+
+              {orphanClassIds.map((classId) => {
+                const cls = metrics.classById.get(classId);
                 const tz = cls?.timeZone ?? 'Asia/Jakarta';
+                const classSessions = sessionsByClass.get(classId) ?? [];
                 return (
-                  <Pressable
-                    key={session.id}
-                    accessibilityRole="button"
-                    onPress={() =>
-                      router.push({
-                        pathname: '/aslab/sesi-detail',
-                        params: { sessionId: session.id },
-                      })
-                    }
-                    style={({ pressed }) => [local.subCard, pressed && ui.pressed]}
-                  >
+                  <View key={`archived-${classId}`} style={local.activityCard}>
                     <View style={local.rowBetween}>
-                      <View style={local.flexOne}>
-                        <Text style={local.itemTitle}>{session.moduleTitle}</Text>
-                        <Text style={ui.muted}>
-                          {cls ? `${cls.courseName} · ${cls.name}` : 'Kelas'}
-                        </Text>
-                      </View>
-                      <Text
-                        style={[
-                          local.statusPill,
-                          {
-                            backgroundColor: statusStyle.bg,
-                            borderColor: statusStyle.border,
-                            color: statusStyle.text,
-                          },
-                        ]}
-                      >
-                        {session.status === 'open' ? 'Live' : statusStyle.label}
+                      <Text style={local.activityTitle}>
+                        {cls ? `${cls.courseName} · ${cls.name}` : 'Kelas Terarsip'}
                       </Text>
+                      <Text style={local.badgeNeutral}>Arsip</Text>
                     </View>
-                    <Text style={ui.text}>
-                      {lab?.name ?? session.room} ·{' '}
-                      {formatDateTime(new Date(session.startsAt.toMillis()), tz)} –{' '}
-                      {formatDateTime(new Date(session.endsAt.toMillis()), tz)}
-                    </Text>
-                  </Pressable>
-                );
-              })
-            )}
-          </Card>
-
-          <Card title="Riwayat Kegiatan Laboratorium">
-            {metrics.pastSessions.length === 0 ? (
-              <Text style={ui.muted}>Belum ada riwayat sesi selesai atau dibatalkan pada periode ini.</Text>
-            ) : (
-              metrics.pastSessions.map((session) => {
-                const cls = metrics.classById.get(session.classId);
-                const statusStyle = SessionStatusStyles[session.status];
-                const tz = cls?.timeZone ?? 'Asia/Jakarta';
-                const hasCounts =
-                  typeof session.presentCount === 'number' ||
-                  typeof session.lateCount === 'number' ||
-                  typeof session.excusedCount === 'number';
-                return (
-                  <Pressable
-                    key={session.id}
-                    accessibilityRole="button"
-                    onPress={() =>
-                      router.push({
-                        pathname: '/aslab/sesi-detail',
-                        params: { sessionId: session.id },
-                      })
-                    }
-                    style={({ pressed }) => [local.subCard, pressed && ui.pressed]}
-                  >
-                    <View style={local.rowBetween}>
-                      <View style={local.flexOne}>
-                        <Text style={local.itemTitle}>{session.moduleTitle}</Text>
-                        <Text style={ui.muted}>
-                          {cls ? `${cls.courseName} · ${cls.name}` : 'Kelas'} · {session.room}
-                        </Text>
-                      </View>
-                      <Text
-                        style={[
-                          local.statusPill,
-                          {
-                            backgroundColor: statusStyle.bg,
-                            borderColor: statusStyle.border,
-                            color: statusStyle.text,
-                          },
-                        ]}
-                      >
-                        {statusStyle.label}
-                      </Text>
-                    </View>
-                    <Text style={ui.muted}>
-                      {formatDateTime(new Date(session.startsAt.toMillis()), tz)}
-                    </Text>
-                    <Text style={ui.text}>
-                      {hasCounts
-                        ? `Tepat Waktu: ${session.presentCount ?? 0} · Terlambat: ${session.lateCount ?? 0} · Izin: ${session.excusedCount ?? 0}`
-                        : 'Ringkasan kehadiran: - (ketuk untuk detail)'}
-                    </Text>
-                  </Pressable>
-                );
-              })
-            )}
-          </Card>
-
-          <Card title="Riwayat Keuangan Denda">
-            {metrics.financeItems.length === 0 ? (
-              <Text style={ui.muted}>Belum ada transaksi atau tagihan denda pada periode ini.</Text>
-            ) : (
-              metrics.financeItems.map((item) => {
-                const badge = FINANCE_STATUS[item.status];
-                return (
-                  <View key={item.id} style={local.subCard}>
-                    <View style={local.rowBetween}>
-                      <View style={local.flexOne}>
-                        <Text style={local.itemTitle}>
-                          {item.studentName} ({item.nim})
-                        </Text>
-                        <Text style={ui.muted}>{item.sessionLabel}</Text>
-                      </View>
-                      <Text
-                        style={
-                          badge.tone === 'dark'
-                            ? ui.badgeSuccess
-                            : badge.tone === 'danger'
-                              ? ui.badgeDanger
-                              : ui.badgeWarning
-                        }
-                      >
-                        {badge.label}
-                      </Text>
-                    </View>
-                    <View style={local.rowBetween}>
-                      <Text style={local.amountText}>{formatRupiah(item.amount)}</Text>
-                      <Text style={ui.muted}>{formatDateTime(new Date(item.timestampMs))}</Text>
+                    <View style={local.sessionList}>
+                      {classSessions.map((session) => {
+                        const statusStyle = SessionStatusStyles[session.status];
+                        return (
+                          <Pressable
+                            key={session.id}
+                            accessibilityRole="button"
+                            onPress={() =>
+                              router.push({
+                                pathname: '/aslab/sesi-detail',
+                                params: { sessionId: session.id },
+                              })
+                            }
+                            style={({ pressed }) => [local.sessionTile, pressed && ui.pressed]}
+                          >
+                            <View style={local.rowBetween}>
+                              <Text numberOfLines={1} style={local.sessionTitle}>
+                                {session.moduleTitle}
+                              </Text>
+                              <Text
+                                style={[
+                                  local.statusPill,
+                                  {
+                                    backgroundColor: statusStyle.bg,
+                                    borderColor: statusStyle.border,
+                                    color: statusStyle.text,
+                                  },
+                                ]}
+                              >
+                                {statusStyle.label}
+                              </Text>
+                            </View>
+                            <Text style={local.metaText}>
+                              {formatDateTime(new Date(session.startsAt.toMillis()), tz)}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
                     </View>
                   </View>
                 );
-              })
-            )}
-          </Card>
+              })}
+            </>
+          )}
+
+          <Text style={local.sectionEyebrow}>
+            RIWAYAT KEUANGAN DENDA ({metrics.financeItems.length})
+          </Text>
+
+          {metrics.financeItems.length === 0 ? (
+            <Card>
+              <Text style={ui.muted}>Belum ada transaksi atau tagihan denda pada periode ini.</Text>
+            </Card>
+          ) : (
+            metrics.financeItems.map((item) => {
+              const badge = FINANCE_STATUS[item.status];
+              return (
+                <View key={item.id} style={local.financeCard}>
+                  <View style={local.rowBetween}>
+                    <View style={local.flexOne}>
+                      <Text style={local.itemTitle}>
+                        {item.studentName} ({item.nim})
+                      </Text>
+                      <Text style={ui.muted}>{item.sessionLabel}</Text>
+                    </View>
+                    <Text
+                      style={
+                        badge.tone === 'dark'
+                          ? ui.badgeSuccess
+                          : badge.tone === 'danger'
+                            ? ui.badgeDanger
+                            : ui.badgeWarning
+                      }
+                    >
+                      {badge.label}
+                    </Text>
+                  </View>
+                  <View style={local.rowBetween}>
+                    <Text style={local.amountText}>{formatRupiah(item.amount)}</Text>
+                    <Text style={ui.muted}>{formatDateTime(new Date(item.timestampMs))}</Text>
+                  </View>
+                </View>
+              );
+            })
+          )}
         </>
       ) : null}
     </Page>
@@ -689,20 +741,106 @@ const local = StyleSheet.create({
   kpiSuccess: {
     color: BrandColors.success,
   },
-  indexRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  indexPill: {
+  sectionEyebrow: {
+    color: BrandColors.muted,
     fontSize: 11,
     fontWeight: '800',
-    color: BrandColors.ink,
-    backgroundColor: BrandColors.soft,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
+    letterSpacing: 0.7,
+    marginTop: 4,
+  },
+  activityCard: {
+    backgroundColor: BrandColors.paper,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    padding: 16,
+    gap: 12,
     overflow: 'hidden',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.05,
+    shadowRadius: 14,
+    elevation: 2,
+  },
+  activityCardLive: {
+    borderWidth: 1.5,
+    borderColor: BrandColors.ink,
+  },
+  activityHeader: {
+    gap: 6,
+  },
+  indexBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: BrandColors.pageBackground,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  indexBadgeText: {
+    color: BrandColors.ink,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  activityTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: BrandColors.ink,
+    letterSpacing: -0.2,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  metaText: {
+    fontSize: 12,
+    color: BrandColors.muted,
+    flexShrink: 1,
+  },
+  sessionList: {
+    gap: 8,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: BrandColors.line,
+  },
+  sessionTile: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    backgroundColor: BrandColors.pageBackground,
+    padding: 12,
+    gap: 6,
+  },
+  sessionTileOpen: {
+    borderColor: BrandColors.ink,
+    borderWidth: 1.5,
+  },
+  sessionTitle: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '800',
+    color: BrandColors.ink,
+  },
+  recapLine: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: BrandColors.inkSoft,
+  },
+  financeCard: {
+    backgroundColor: BrandColors.paper,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    padding: 15,
+    gap: 8,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 1,
   },
   navBtn: {
     width: 44,
