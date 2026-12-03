@@ -1,13 +1,17 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AuthButton, AuthError, AuthField } from '@/components/auth-screen';
-import { SessionStatusStyles } from '@/constants/theme';
+import { ScreenBackdrop } from '@/components/labsync-brand';
+import { BrandColors, SessionStatusStyles } from '@/constants/theme';
 import { formatDateTime } from '@/features/academic/time';
 import { useLive, type Session } from '@/features/participation/data';
-import { Card, Confirm, Feedback, Page, styles } from '@/features/participation/ui';
+import { Card, Confirm, Feedback, styles } from '@/features/participation/ui';
 import type { ManagedClass } from '@/lib/classes';
 import { mutate, mutationError } from '@/lib/mutations';
 import {
@@ -32,19 +36,68 @@ const tabs: Tab[] = ['Praktikan', 'Asprak', 'Sesi'];
 
 export default function AslabClassDetail() {
   const { id } = useLocalSearchParams<{ id?: string }>();
+  const insets = useSafeAreaInsets();
   const { uid, classes, retry } = useManagement({ classes: true });
   const classroom = classes.data?.find((item) => item.id === id && item.aslabUid === uid);
   return (
-    <Page detail title={classroom?.name ?? 'Detail kelas'} subtitle={classroom?.courseName}>
-      <Feedback {...classes} retry={retry} />
-      {!classes.loading && !classes.error ? (
-        classroom ? (
-          <Detail key={classroom.id} uid={uid} classroom={classroom} classes={classes.data ?? []} />
-        ) : (
-          <Card title="Kelas tidak dapat diakses." />
-        )
-      ) : null}
-    </Page>
+    <View style={local.root}>
+      <StatusBar style="light" />
+      <ScreenBackdrop variant="blobs" />
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 24, 32) }}
+      >
+        <View style={[local.darkBand, { paddingTop: Math.max(insets.top + 12, 24) }]}>
+          <View style={local.rowBetween}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Kembali"
+              onPress={() => router.back()}
+              style={({ pressed }) => [local.backBtn, pressed && styles.pressed]}
+            >
+              <SymbolView
+                name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' } as never}
+                tintColor={BrandColors.paper}
+                size={18}
+              />
+            </Pressable>
+            {classroom ? (
+              <Text style={local.statusPill}>
+                {classroom.status === 'active' ? 'Aktif' : 'Diarsipkan'}
+              </Text>
+            ) : null}
+          </View>
+          <Text style={local.bandEyebrow}>
+            {classroom
+              ? `${classroom.courseName.toUpperCase()} · ${classroom.labName.toUpperCase()} · ${classroom.timeZone.toUpperCase()}`
+              : 'KELAS PRAKTIKUM'}
+          </Text>
+          <Text style={local.bandTitle}>{classroom?.name ?? 'Detail kelas'}</Text>
+          {classroom ? (
+            <Text style={local.bandSub}>
+              {classroom.activeStudentCount ?? 0} praktikan · {(classroom.asprakUids ?? []).length}
+              /2 Asprak ditugaskan
+            </Text>
+          ) : null}
+        </View>
+
+        <View style={local.body}>
+          <Feedback {...classes} retry={retry} />
+          {!classes.loading && !classes.error ? (
+            classroom ? (
+              <Detail
+                key={classroom.id}
+                uid={uid}
+                classroom={classroom}
+                classes={classes.data ?? []}
+              />
+            ) : (
+              <Card title="Kelas tidak dapat diakses." />
+            )
+          ) : null}
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -75,45 +128,61 @@ function Detail({
 
   return (
     <>
-      <Card title="Kelas praktikum">
-        <Text style={styles.text}>
-          {classroom.labName} · {classroom.timeZone}
-        </Text>
-        <Text style={styles.muted}>{classroom.status === 'active' ? 'Aktif' : 'Diarsipkan'}</Text>
-        {writable ? (
-          <>
-            <AuthButton
-              title="Ubah kelas"
-              variant="outline"
-              onPress={() =>
-                router.push({ pathname: '/aslab/class-form', params: { id: classroom.id } })
-              }
-            />
-            <AuthButton
-              title="Alih kelola Aslab"
-              variant="outline"
-              onPress={() => setOwnerPanel(true)}
-            />
-          </>
-        ) : null}
-      </Card>
-      <Card>
-        <View accessibilityRole="tablist" style={{ gap: 6 }}>
-          {tabs.map((item) => (
-            <AuthButton
+      <View accessibilityRole="tablist" style={local.segTrack}>
+        {tabs.map((item) => {
+          const active = tab === item;
+          const label =
+            item === 'Asprak'
+              ? `Asprak (${(classroom.asprakUids ?? []).length}/2)`
+              : item === 'Praktikan'
+                ? `Praktikan (${classroom.activeStudentCount ?? 0})`
+                : 'Sesi';
+          return (
+            <Pressable
               key={item}
-              title={item}
-              variant={tab === item ? 'primary' : 'outline'}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
               onPress={() => setTab(item)}
-            />
-          ))}
+              style={({ pressed }) => [
+                local.segItem,
+                active && local.segItemActive,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={[local.segText, active && local.segTextActive]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {writable ? (
+        <View style={local.inlineActionRow}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              router.push({ pathname: '/aslab/class-form', params: { id: classroom.id } })
+            }
+            style={({ pressed }) => [local.compactBtn, pressed && styles.pressed]}
+          >
+            <Text style={local.compactBtnText}>Ubah kelas</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setOwnerPanel(true)}
+            style={({ pressed }) => [local.compactBtn, pressed && styles.pressed]}
+          >
+            <Text style={local.compactBtnText}>Alih kelola Aslab</Text>
+          </Pressable>
         </View>
-        {feedback ? (
+      ) : null}
+
+      {feedback ? (
+        <Card>
           <Text accessibilityLiveRegion="polite" style={styles.text}>
             {feedback}
           </Text>
-        ) : null}
-      </Card>
+        </Card>
+      ) : null}
       {tab === 'Praktikan' ? (
         <Students
           uid={uid}
@@ -342,10 +411,12 @@ function Students({ uid, classroom, targets, ask, notify }: RosterProps & { uid:
 }
 
 function AssignedAsprak({
+  index,
   owner,
   staffUid,
   onMove,
 }: {
+  index: number;
   owner: string;
   staffUid: string;
   onMove?: () => void;
@@ -355,10 +426,21 @@ function AssignedAsprak({
     path: `users/${staffUid}`,
   });
   return (
-    <View style={{ gap: 6 }}>
-      <Text style={styles.text}>{profile.data?.displayName ?? staffUid}</Text>
-      {profile.data?.email ? <Text style={styles.muted}>{profile.data.email}</Text> : null}
-      {onMove ? <AuthButton title="Pindahkan Asprak" variant="outline" onPress={onMove} /> : null}
+    <View style={local.memberRow}>
+      <Text style={local.memberIdx}>{String(index + 1).padStart(2, '0')}</Text>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={local.memberName}>{profile.data?.displayName ?? staffUid}</Text>
+        {profile.data?.email ? <Text style={styles.muted}>{profile.data.email}</Text> : null}
+      </View>
+      {onMove ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onMove}
+          style={({ pressed }) => [local.movePill, pressed && styles.pressed]}
+        >
+          <Text style={local.movePillText}>Pindah</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -379,9 +461,10 @@ function Assistants({ uid, classroom, targets, ask, notify }: RosterProps & { ui
   return (
     <>
       <Card title={`Asprak · ${assigned.length}/2`}>
-        {assigned.map((staffUid) => (
+        {assigned.map((staffUid, idx) => (
           <AssignedAsprak
             key={staffUid}
+            index={idx}
             owner={uid}
             staffUid={staffUid}
             onMove={
@@ -575,3 +658,147 @@ function ClassOwner({
     </Confirm>
   );
 }
+
+const local = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: BrandColors.pageBackground,
+  },
+  darkBand: {
+    backgroundColor: BrandColors.ink,
+    paddingHorizontal: 20,
+    paddingBottom: 28,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    gap: 8,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusPill: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: BrandColors.paper,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  bandEyebrow: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1.1,
+    color: 'rgba(255,255,255,0.55)',
+  },
+  bandTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: BrandColors.paper,
+    letterSpacing: -0.3,
+  },
+  bandSub: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.72)',
+  },
+  body: {
+    paddingHorizontal: 18,
+    marginTop: -14,
+    gap: 14,
+  },
+  segTrack: {
+    flexDirection: 'row',
+    backgroundColor: BrandColors.paper,
+    borderRadius: 999,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    gap: 4,
+  },
+  segItem: {
+    flex: 1,
+    minHeight: 36,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  segItemActive: {
+    backgroundColor: BrandColors.ink,
+  },
+  segText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BrandColors.muted,
+  },
+  segTextActive: {
+    color: BrandColors.paper,
+  },
+  inlineActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  compactBtn: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    backgroundColor: BrandColors.paper,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  compactBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: BrandColors.ink,
+  },
+  memberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: BrandColors.line,
+  },
+  memberIdx: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: BrandColors.muted,
+    backgroundColor: BrandColors.soft,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  memberName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: BrandColors.ink,
+  },
+  movePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    backgroundColor: BrandColors.paper,
+  },
+  movePillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BrandColors.ink,
+  },
+});

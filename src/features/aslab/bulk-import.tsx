@@ -3,9 +3,10 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AuthButton, AuthError, AuthField } from '@/components/auth-screen';
+import { BrandColors } from '@/constants/theme';
 import { useLive } from '@/features/participation/data';
 import { Card, Feedback, Page, styles } from '@/features/participation/ui';
 import { mutate, mutationError, newRequestId } from '@/lib/mutations';
@@ -103,6 +104,15 @@ function BulkImport({ kind }: { kind: BulkKind }) {
   };
   const checks = evaluateStaging(kind, rows, options);
   const accepted = rows.filter((row) => row.accepted && row.result?.state !== 'saved').length;
+  const validCount = rows.filter(
+    (row, index) => row.result?.state === 'saved' || (row.accepted && checks[index].code === 'valid'),
+  ).length;
+  const incompleteCount = rows.filter(
+    (row, index) => row.accepted && row.result?.state !== 'saved' && checks[index].code !== 'valid',
+  ).length;
+  const rejectedCount = rows.filter(
+    (row) => !row.accepted && row.result?.state !== 'saved',
+  ).length;
   const pending = rows.filter((row) => row.result?.state !== 'saved');
   const activeSources =
     kind === 'kelas' ? [labs, courses] : kind === 'praktikan' ? [classes, enrollments] : [classes];
@@ -301,18 +311,24 @@ function BulkImport({ kind }: { kind: BulkKind }) {
             disabled={action.busy}
           />
         ) : null}
-        <AuthButton
-          title="Unduh template CSV"
-          variant="outline"
-          disabled={action.busy}
-          onPress={() => void shareTemplate()}
-        />
-        <AuthButton
-          title="Pilih file CSV"
-          busy={action.busy && !!progress}
-          disabled={action.busy || !dataReady || (kind === 'kelas' && !selectedCourse)}
-          onPress={() => void importFile()}
-        />
+        <View style={local.twoColRow}>
+          <View style={local.flexOne}>
+            <AuthButton
+              title="Unduh Template"
+              variant="outline"
+              disabled={action.busy}
+              onPress={() => void shareTemplate()}
+            />
+          </View>
+          <View style={local.flexOne}>
+            <AuthButton
+              title="Pilih CSV"
+              busy={action.busy && !!progress}
+              disabled={action.busy || !dataReady || (kind === 'kelas' && !selectedCourse)}
+              onPress={() => void importFile()}
+            />
+          </View>
+        </View>
         {progress ? (
           <Text accessibilityLiveRegion="polite" style={styles.muted}>
             {progress}
@@ -321,48 +337,80 @@ function BulkImport({ kind }: { kind: BulkKind }) {
         <AuthError message={action.error} />
       </Card>
       {rows.length > 0 ? (
-        <Card title={`${rows.length} baris · ${accepted} dipilih`}>
-          <AuthButton
-            title="Terima semua yang valid"
-            variant="outline"
-            onPress={selectValid}
-            disabled={action.busy}
-          />
-          <AuthButton
-            title="Tolak baris bermasalah"
-            variant="outline"
-            disabled={action.busy}
-            onPress={() =>
-              setRows(
-                rows.map((row, index) =>
-                  checks[index].code === 'valid' ? row : { ...row, accepted: false },
-                ),
-              )
-            }
-          />
-          <AuthButton
-            title="Simpan terpilih"
-            disabled={!ready}
-            busy={action.busy}
-            onPress={() => void save()}
-          />
-          {rows.some(
-            (row, index) =>
-              row.accepted && row.result?.state === 'failed' && checks[index].code === 'valid',
-          ) ? (
+        <>
+          <View style={local.summaryStrip}>
+            <View style={local.summaryPill}>
+              <Text style={local.summaryLabel}>Valid</Text>
+              <Text style={[local.summaryValue, { color: BrandColors.success }]}>{validCount}</Text>
+            </View>
+            <View style={local.summaryPill}>
+              <Text style={local.summaryLabel}>Lengkapi</Text>
+              <Text style={local.summaryValue}>{incompleteCount}</Text>
+            </View>
+            <View style={local.summaryPill}>
+              <Text style={local.summaryLabel}>Ditolak</Text>
+              <Text style={[local.summaryValue, { color: BrandColors.danger }]}>
+                {rejectedCount}
+              </Text>
+            </View>
+          </View>
+          <Card title={`${rows.length} baris · ${accepted} dipilih`}>
+            <View style={local.twoColRow}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={action.busy}
+                onPress={selectValid}
+                style={({ pressed }) => [
+                  local.compactAction,
+                  action.busy && local.disabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={local.compactActionText}>Terima valid</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={action.busy}
+                onPress={() =>
+                  setRows(
+                    rows.map((row, index) =>
+                      checks[index].code === 'valid' ? row : { ...row, accepted: false },
+                    ),
+                  )
+                }
+                style={({ pressed }) => [
+                  local.compactActionDanger,
+                  action.busy && local.disabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={local.compactActionText}>Tolak bermasalah</Text>
+              </Pressable>
+            </View>
             <AuthButton
-              title="Coba lagi yang gagal"
-              variant="outline"
-              disabled={action.busy}
-              onPress={() => void save(true)}
+              title="Simpan terpilih"
+              disabled={!ready}
+              busy={action.busy}
+              onPress={() => void save()}
             />
-          ) : null}
-          {notice ? (
-            <Text accessibilityLiveRegion="polite" style={styles.text}>
-              {notice}
-            </Text>
-          ) : null}
-        </Card>
+            {rows.some(
+              (row, index) =>
+                row.accepted && row.result?.state === 'failed' && checks[index].code === 'valid',
+            ) ? (
+              <AuthButton
+                title="Coba lagi yang gagal"
+                variant="outline"
+                disabled={action.busy}
+                onPress={() => void save(true)}
+              />
+            ) : null}
+            {notice ? (
+              <Text accessibilityLiveRegion="polite" style={styles.text}>
+                {notice}
+              </Text>
+            ) : null}
+          </Card>
+        </>
       ) : notice ? (
         <Card title={notice} />
       ) : null}
@@ -434,12 +482,43 @@ function BulkImport({ kind }: { kind: BulkKind }) {
                     />
                   </>
                 )}
-                <AuthButton
-                  title={row.accepted ? 'Terpilih · Tolak' : 'Ditolak · Terima'}
-                  variant={row.accepted ? 'soft' : 'outline'}
-                  disabled={disabled}
-                  onPress={() => patchRow(index, { accepted: !row.accepted })}
-                />
+                <View style={local.twoColRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: row.accepted }}
+                    disabled={disabled}
+                    onPress={() => patchRow(index, { accepted: true })}
+                    style={({ pressed }) => [
+                      local.decisionBtn,
+                      row.accepted && local.decisionBtnActive,
+                      disabled && local.disabled,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        local.decisionText,
+                        row.accepted && local.decisionTextActive,
+                      ]}
+                    >
+                      Terima
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: !row.accepted }}
+                    disabled={disabled}
+                    onPress={() => patchRow(index, { accepted: false })}
+                    style={({ pressed }) => [
+                      local.decisionBtn,
+                      !row.accepted && local.decisionBtnReject,
+                      disabled && local.disabled,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={local.decisionText}>Tolak</Text>
+                  </Pressable>
+                </View>
               </>
             )}
           </Card>
@@ -448,3 +527,97 @@ function BulkImport({ kind }: { kind: BulkKind }) {
     </Page>
   );
 }
+
+const local = StyleSheet.create({
+  twoColRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  flexOne: {
+    flex: 1,
+  },
+  summaryStrip: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  summaryPill: {
+    flex: 1,
+    backgroundColor: BrandColors.paper,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+    gap: 2,
+  },
+  summaryLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    color: BrandColors.muted,
+  },
+  summaryValue: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: BrandColors.ink,
+  },
+  compactAction: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    backgroundColor: BrandColors.paper,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  compactActionDanger: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: BrandColors.danger,
+    backgroundColor: BrandColors.paper,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  compactActionText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: BrandColors.ink,
+  },
+  decisionBtn: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    backgroundColor: BrandColors.paper,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  decisionBtnActive: {
+    backgroundColor: BrandColors.ink,
+    borderColor: BrandColors.ink,
+  },
+  decisionBtnReject: {
+    borderWidth: 1.5,
+    borderColor: BrandColors.danger,
+    backgroundColor: BrandColors.paper,
+  },
+  decisionText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: BrandColors.ink,
+  },
+  decisionTextActive: {
+    color: BrandColors.paper,
+  },
+  disabled: {
+    opacity: 0.45,
+  },
+});

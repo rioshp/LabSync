@@ -2,7 +2,6 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { AuthButton } from '@/components/auth-screen';
 import { BrandColors } from '@/constants/theme';
 import { formatDateTime } from '@/features/academic/time';
 import { formatRupiah } from '@/features/dashboard/period';
@@ -60,23 +59,29 @@ export function StudentFinesScreen() {
 
   return (
     <Page tabScreen backdrop="waves">
-      <Card title="Ringkasan Tagihan Denda">
-        <View style={local.summaryRow}>
-          <View style={local.summaryCol}>
-            <Text style={local.summaryAmount}>{formatRupiah(summary.unpaidAmount)}</Text>
-            <Text style={ui.muted}>
-              {summary.unpaidCount > 0
-                ? `${summary.unpaidCount} tagihan belum lunas`
-                : 'Tidak ada tagihan aktif'}
+      <View style={local.heroCard}>
+        <View style={local.heroTopRow}>
+          <Text style={local.heroEyebrow}>RINGKASAN TAGIHAN DENDA</Text>
+          <View style={local.heroPill}>
+            <Text style={local.heroPillText}>
+              {summary.unpaidCount > 0 ? `${summary.unpaidCount} Aktif` : 'Bebas Denda'}
             </Text>
           </View>
         </View>
-        <AuthButton
-          title="Riwayat Pembayaran"
-          variant="outline"
+        <Text style={local.heroAmount}>{formatRupiah(summary.unpaidAmount)}</Text>
+        <Text style={local.heroSub}>
+          {summary.unpaidCount > 0
+            ? `${summary.unpaidCount} tagihan belum lunas`
+            : 'Tidak ada tagihan aktif saat ini'}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
           onPress={() => router.push('/praktikan/riwayat-pembayaran')}
-        />
-      </Card>
+          style={({ pressed }) => [local.heroBtn, pressed && ui.pressed]}
+        >
+          <Text style={local.heroBtnText}>Riwayat Pembayaran</Text>
+        </Pressable>
+      </View>
 
       <View accessibilityRole="tablist" style={local.filterRow}>
         {FILTERS.map((item) => {
@@ -159,7 +164,9 @@ export function StudentFinesScreen() {
             </Text>
             <View style={local.rowBetween}>
               <Text style={local.amountText}>{formatRupiah(fine.amount)}</Text>
-              <Text style={local.detailHint}>Ketuk untuk detail ›</Text>
+              <Text style={local.detailHint}>
+                {fine.status === 'paid' ? 'Ketuk untuk detail' : 'Detail & Bayar'}
+              </Text>
             </View>
           </Pressable>
         );
@@ -169,19 +176,61 @@ export function StudentFinesScreen() {
 }
 
 const local = StyleSheet.create({
-  summaryRow: {
+  heroCard: {
+    backgroundColor: BrandColors.ink,
+    borderRadius: 22,
+    padding: 18,
+    gap: 6,
+  },
+  heroTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
-  summaryCol: {
-    gap: 2,
-  },
-  summaryAmount: {
-    fontSize: 26,
+  heroEyebrow: {
+    fontSize: 10,
     fontWeight: '800',
-    color: BrandColors.ink,
-    letterSpacing: -0.6,
+    letterSpacing: 1.1,
+    color: 'rgba(255,255,255,0.6)',
+  },
+  heroPill: {
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  heroPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: BrandColors.paper,
+  },
+  heroAmount: {
+    fontSize: 30,
+    fontWeight: '800',
+    color: BrandColors.paper,
+    letterSpacing: -0.8,
+    marginTop: 2,
+  },
+  heroSub: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.72)',
+    marginBottom: 6,
+  },
+  heroBtn: {
+    minHeight: 42,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  heroBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: BrandColors.paper,
   },
   filterRow: {
     flexDirection: 'row',

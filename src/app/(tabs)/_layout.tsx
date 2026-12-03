@@ -5,7 +5,6 @@ import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 
 import { CsGraphLogo, ScreenBackdrop } from '@/components/labsync-brand';
-import { LogoutButton } from '@/components/logout-button';
 import { BrandColors } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -158,7 +157,6 @@ export default function AppTabs() {
           headerTintColor: BrandColors.ink,
           headerTitleAlign: 'left',
           headerShadowVisible: false,
-          headerRight: () => <LogoutButton />,
         }}
       >
         <Tabs.Protected guard={role === 'aslab'}>

@@ -102,42 +102,62 @@ export function StudentFineDetailScreen() {
         <Card title="Tagihan tidak ditemukan." />
       ) : fine && badge ? (
         <>
-          <Card title={fine.sessionSnapshot.moduleTitle}>
-            <Text style={ui.muted}>
-              {fine.sessionSnapshot.practicumName} · {fine.sessionSnapshot.className}
-            </Text>
-            <Text
-              style={
-                badge.tone === 'dark'
-                  ? ui.badgeSuccess
-                  : badge.tone === 'danger'
-                    ? ui.badgeDanger
-                    : ui.badgeWarning
-              }
-            >
-              {badge.label}
-            </Text>
+          <Card>
+            <View style={local.headerRow}>
+              <View style={local.flexOne}>
+                <Text style={local.cardTitle}>{fine.sessionSnapshot.moduleTitle}</Text>
+                <Text style={ui.muted}>
+                  {fine.sessionSnapshot.practicumName} · {fine.sessionSnapshot.className}
+                </Text>
+              </View>
+              <Text
+                style={
+                  badge.tone === 'dark'
+                    ? ui.badgeSuccess
+                    : badge.tone === 'danger'
+                      ? ui.badgeDanger
+                      : ui.badgeWarning
+                }
+              >
+                {badge.label}
+              </Text>
+            </View>
 
             <View style={local.amountBox}>
-              <Text style={ui.muted}>Nominal Denda Tetap</Text>
+              <Text style={local.amountLabel}>NOMINAL DENDA TETAP</Text>
               <Text style={local.amountValue}>{formatRupiah(fine.amount)}</Text>
             </View>
 
-            <Text style={ui.text}>
-              Terlambat {fine.lateMinutes} menit melewati batas toleransi ({fine.gracePeriodMinutes}{' '}
-              menit).
-            </Text>
-            <Text style={ui.muted}>
-              Dibuat: {formatDateTime(fine.createdAt.toDate(), fine.sessionSnapshot.timeZone)}
-            </Text>
-            {fine.paidAt ? (
-              <Text style={ui.muted}>
-                Lunas pada: {formatDateTime(fine.paidAt.toDate(), fine.sessionSnapshot.timeZone)}
-              </Text>
-            ) : null}
-            {fine.latestOrderId ? (
-              <Text style={ui.muted}>ID Transaksi Terakhir: {fine.latestOrderId}</Text>
-            ) : null}
+            <View style={local.receiptList}>
+              <View style={local.receiptRow}>
+                <Text style={local.receiptKey}>Keterlambatan</Text>
+                <Text style={local.receiptVal}>{fine.lateMinutes} menit</Text>
+              </View>
+              <View style={local.receiptRow}>
+                <Text style={local.receiptKey}>Batas toleransi</Text>
+                <Text style={local.receiptVal}>{fine.gracePeriodMinutes} menit</Text>
+              </View>
+              <View style={local.receiptRow}>
+                <Text style={local.receiptKey}>Dibuat</Text>
+                <Text style={local.receiptVal}>
+                  {formatDateTime(fine.createdAt.toDate(), fine.sessionSnapshot.timeZone)}
+                </Text>
+              </View>
+              {fine.paidAt ? (
+                <View style={local.receiptRow}>
+                  <Text style={local.receiptKey}>Lunas pada</Text>
+                  <Text style={[local.receiptVal, { color: BrandColors.success }]}>
+                    {formatDateTime(fine.paidAt.toDate(), fine.sessionSnapshot.timeZone)}
+                  </Text>
+                </View>
+              ) : null}
+              {fine.latestOrderId ? (
+                <View style={local.receiptRow}>
+                  <Text style={local.receiptKey}>ID Transaksi</Text>
+                  <Text style={local.receiptValMono}>{fine.latestOrderId}</Text>
+                </View>
+              ) : null}
+            </View>
           </Card>
 
           <Card title="Pembayaran Midtrans Sandbox">
@@ -194,19 +214,70 @@ export function StudentFineDetailScreen() {
 }
 
 const local = StyleSheet.create({
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  flexOne: {
+    flex: 1,
+    gap: 2,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: BrandColors.ink,
+  },
   amountBox: {
     borderRadius: 14,
     borderWidth: 1,
     borderColor: BrandColors.line,
     backgroundColor: BrandColors.pageBackground,
-    padding: 12,
+    padding: 14,
     gap: 2,
   },
+  amountLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    color: BrandColors.muted,
+  },
   amountValue: {
-    fontSize: 24,
+    fontSize: 26,
     fontWeight: '800',
     color: BrandColors.ink,
     letterSpacing: -0.5,
+  },
+  receiptList: {
+    marginTop: 2,
+  },
+  receiptRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 9,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: BrandColors.line,
+  },
+  receiptKey: {
+    fontSize: 13,
+    color: BrandColors.muted,
+  },
+  receiptVal: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: BrandColors.ink,
+    textAlign: 'right',
+    flexShrink: 1,
+  },
+  receiptValMono: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: BrandColors.ink,
+    textAlign: 'right',
+    flexShrink: 1,
   },
   infoBox: {
     borderRadius: 14,

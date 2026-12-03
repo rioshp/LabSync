@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AuthButton } from '@/components/auth-screen';
 import { BrandColors, SessionStatusStyles } from '@/constants/theme';
 import { formatDateTime } from '@/features/academic/time';
 import { Card, Feedback, Page, styles as ui } from '@/features/participation/ui';
+import { useAuth } from '@/hooks/useAuth';
 import { useAslabDashboardData } from './data';
 import {
   computeDashboardMetrics,
@@ -16,6 +17,32 @@ import {
   type DashboardPeriod,
   type FinanceHistoryItem,
 } from './period';
+
+const WEEKDAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+const MONTHS_ID = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+function buildMonthDays(year: number, month: number): (number | null)[] {
+  const firstDay = new Date(year, month, 1).getDay();
+  const mondayIndex = (firstDay + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells: (number | null)[] = Array(mondayIndex).fill(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
+}
 
 const PERIOD_OPTIONS: { id: DashboardPeriod; label: string }[] = [
   { id: 'day', label: 'Hari' },
@@ -41,9 +68,15 @@ const FINANCE_STATUS: Record<
 };
 
 export function AslabDashboard() {
+  const { profile } = useAuth();
   const data = useAslabDashboardData();
   const [period, setPeriod] = useState<DashboardPeriod>('day');
   const [anchorDate, setAnchorDate] = useState(() => new Date());
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerMonth, setPickerMonth] = useState(() => ({
+    year: new Date().getFullYear(),
+    month: new Date().getMonth(),
+  }));
 
   const bounds = useMemo(() => getPeriodBounds(period, anchorDate), [period, anchorDate]);
 
@@ -62,11 +95,31 @@ export function AslabDashboard() {
   );
 
   const hasAnyLabOrClass = data.labs.length > 0 || data.classes.length > 0;
+  const openCalendar = () => {
+    setPickerMonth({ year: anchorDate.getFullYear(), month: anchorDate.getMonth() });
+    setPickerOpen(true);
+  };
+  const monthCells = useMemo(
+    () => buildMonthDays(pickerMonth.year, pickerMonth.month),
+    [pickerMonth.year, pickerMonth.month],
+  );
 
   return (
     <Page tabScreen backdrop="waves">
-      <Card title="Periode Pemantauan">
-        <View accessibilityRole="tablist" style={local.periodRow}>
+      <View style={local.heroCard}>
+        <View style={local.rowBetween}>
+          <Text style={local.heroEyebrow}>ASISTEN LABORATORIUM</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Pilih tanggal pemantauan"
+            onPress={openCalendar}
+            style={({ pressed }) => [local.datePill, pressed && ui.pressed]}
+          >
+            <Text style={local.datePillText}>{bounds.label}</Text>
+          </Pressable>
+        </View>
+        <Text style={local.heroName}>{profile?.displayName ?? 'Aslab'}</Text>
+        <View accessibilityRole="tablist" style={local.heroSegTrack}>
           {PERIOD_OPTIONS.map((option) => {
             const active = option.id === period;
             return (
@@ -76,46 +129,148 @@ export function AslabDashboard() {
                 accessibilityState={{ selected: active }}
                 onPress={() => setPeriod(option.id)}
                 style={({ pressed }) => [
-                  local.periodTab,
-                  active && local.periodTabActive,
+                  local.heroSegItem,
+                  active && local.heroSegItemActive,
                   pressed && ui.pressed,
                 ]}
               >
-                <Text style={[local.periodTabText, active && local.periodTabTextActive]}>
+                <Text style={[local.heroSegText, active && local.heroSegTextActive]}>
                   {option.label}
                 </Text>
               </Pressable>
             );
           })}
         </View>
-        <View style={local.navRow}>
+        <View style={local.heroNavRow}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Periode sebelumnya"
             onPress={() => setAnchorDate((current) => shiftAnchorDate(period, current, -1))}
-            style={({ pressed }) => [local.navBtn, pressed && ui.pressed]}
+            style={({ pressed }) => [local.heroNavBtn, pressed && ui.pressed]}
           >
-            <Text style={local.navBtnText}>‹</Text>
+            <Text style={local.heroNavText}>‹</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Kembali ke periode sekarang"
-            onPress={() => setAnchorDate(new Date())}
-            style={local.periodLabelWrap}
+            accessibilityLabel="Pilih tanggal dari kalender"
+            onPress={openCalendar}
+            style={({ pressed }) => [local.heroDateBtn, pressed && ui.pressed]}
           >
-            <Text style={local.periodLabel}>{bounds.label}</Text>
-            <Text style={local.periodHint}>Ketuk untuk ke hari ini</Text>
+            <Text style={local.heroDateBtnText}>Pilih tanggal</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Kembali ke hari ini"
+            onPress={() => setAnchorDate(new Date())}
+            style={({ pressed }) => [local.heroTodayBtn, pressed && ui.pressed]}
+          >
+            <Text style={local.heroTodayText}>Hari ini</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Periode berikutnya"
             onPress={() => setAnchorDate((current) => shiftAnchorDate(period, current, 1))}
-            style={({ pressed }) => [local.navBtn, pressed && ui.pressed]}
+            style={({ pressed }) => [local.heroNavBtn, pressed && ui.pressed]}
           >
-            <Text style={local.navBtnText}>›</Text>
+            <Text style={local.heroNavText}>›</Text>
           </Pressable>
         </View>
-      </Card>
+      </View>
+
+      <Modal
+        visible={pickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPickerOpen(false)}
+      >
+        <Pressable style={local.sheetBackdrop} onPress={() => setPickerOpen(false)}>
+          <Pressable style={local.sheetCard} onPress={() => {}}>
+            <View style={local.sheetHead}>
+              <Text style={local.sheetTitle}>Pilih tanggal pemantauan</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Tutup pemilih tanggal"
+                onPress={() => setPickerOpen(false)}
+                style={local.sheetCloseBtn}
+              >
+                <Text style={local.sheetCloseText}>Tutup</Text>
+              </Pressable>
+            </View>
+            <View style={local.calHeader}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Bulan sebelumnya"
+                onPress={() =>
+                  setPickerMonth((m) =>
+                    m.month === 0
+                      ? { year: m.year - 1, month: 11 }
+                      : { year: m.year, month: m.month - 1 },
+                  )
+                }
+                style={local.navBtn}
+              >
+                <Text style={local.navBtnText}>‹</Text>
+              </Pressable>
+              <Text style={local.periodLabel}>
+                {MONTHS_ID[pickerMonth.month]} {pickerMonth.year}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Bulan berikutnya"
+                onPress={() =>
+                  setPickerMonth((m) =>
+                    m.month === 11
+                      ? { year: m.year + 1, month: 0 }
+                      : { year: m.year, month: m.month + 1 },
+                  )
+                }
+                style={local.navBtn}
+              >
+                <Text style={local.navBtnText}>›</Text>
+              </Pressable>
+            </View>
+            <View style={local.calWeekRow}>
+              {WEEKDAYS.map((d) => (
+                <Text key={d} style={local.calWeekCell}>
+                  {d}
+                </Text>
+              ))}
+            </View>
+            <View style={local.calGrid}>
+              {monthCells.map((day, idx) => {
+                if (!day) return <View key={`empty-${idx}`} style={local.calDayCell} />;
+                const selected =
+                  anchorDate.getFullYear() === pickerMonth.year &&
+                  anchorDate.getMonth() === pickerMonth.month &&
+                  anchorDate.getDate() === day;
+                return (
+                  <Pressable
+                    key={`day-${day}`}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setAnchorDate(new Date(pickerMonth.year, pickerMonth.month, day, 12, 0, 0));
+                      setPickerOpen(false);
+                    }}
+                    style={[local.calDayCell, selected && local.calDayCellActive]}
+                  >
+                    <Text style={[local.calDayText, selected && local.calDayTextActive]}>
+                      {day}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <AuthButton
+              title="Kembali ke hari ini"
+              variant="outline"
+              onPress={() => {
+                setAnchorDate(new Date());
+                setPickerOpen(false);
+              }}
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <Feedback
         loading={data.loading}
@@ -158,7 +313,9 @@ export function AslabDashboard() {
               <Text style={local.kpiSub}>{metrics.periodSessionCount} Sesi Periode Ini</Text>
             </View>
             <View style={local.kpiTile}>
-              <Text style={local.kpiValueSmall}>{formatRupiah(metrics.paidRevenue)}</Text>
+              <Text style={[local.kpiValueSmall, local.kpiSuccess]}>
+                {formatRupiah(metrics.paidRevenue)}
+              </Text>
               <Text style={local.kpiLabel}>Denda Terbayar</Text>
               <Text style={local.kpiSub}>Terverifikasi periode ini</Text>
             </View>
@@ -173,8 +330,9 @@ export function AslabDashboard() {
             {metrics.classActivities.length === 0 ? (
               <Text style={ui.muted}>Belum ada kelas aktif.</Text>
             ) : (
-              metrics.classActivities.map((item) => {
+              metrics.classActivities.map((item, idx) => {
                 const badge = ACTIVITY_BADGE[item.activityStatus];
+                const indexLabel = String(idx + 1).padStart(2, '0');
                 return (
                   <Pressable
                     key={item.classId}
@@ -186,9 +344,12 @@ export function AslabDashboard() {
                   >
                     <View style={local.rowBetween}>
                       <View style={local.flexOne}>
-                        <Text style={local.itemTitle}>
-                          {item.courseName} · {item.className}
-                        </Text>
+                        <View style={local.indexRow}>
+                          <Text style={local.indexPill}>{indexLabel}</Text>
+                          <Text style={local.itemTitle}>
+                            {item.courseName} · {item.className}
+                          </Text>
+                        </View>
                         <Text style={ui.muted}>
                           {item.labName}
                           {item.labDescription ? ` (${item.labDescription})` : ''}
@@ -374,37 +535,164 @@ export function AslabDashboard() {
 }
 
 const local = StyleSheet.create({
-  periodRow: {
-    flexDirection: 'row',
-    gap: 8,
+  heroCard: {
+    backgroundColor: BrandColors.ink,
+    borderRadius: 24,
+    padding: 18,
+    gap: 10,
   },
-  periodTab: {
+  heroEyebrow: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    color: BrandColors.neutralMid,
+  },
+  heroName: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: BrandColors.paper,
+    letterSpacing: -0.4,
+  },
+  datePill: {
+    backgroundColor: BrandColors.inkSoft,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  datePillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BrandColors.paper,
+  },
+  heroSegTrack: {
+    flexDirection: 'row',
+    backgroundColor: BrandColors.inkSoft,
+    borderRadius: 999,
+    padding: 4,
+    gap: 4,
+  },
+  heroSegItem: {
     flex: 1,
-    minHeight: 44,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: BrandColors.line,
-    backgroundColor: BrandColors.paper,
+    minHeight: 36,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  periodTabActive: {
-    backgroundColor: BrandColors.ink,
-    borderColor: BrandColors.ink,
+  heroSegItemActive: {
+    backgroundColor: BrandColors.paper,
   },
-  periodTabText: {
-    fontSize: 14,
+  heroSegText: {
+    fontSize: 13,
     fontWeight: '700',
+    color: BrandColors.soft,
+  },
+  heroSegTextActive: {
     color: BrandColors.ink,
   },
-  periodTabTextActive: {
+  heroNavRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  heroNavBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 999,
+    backgroundColor: BrandColors.inkSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroNavText: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: BrandColors.paper,
+    lineHeight: 22,
+  },
+  heroDateBtn: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 999,
+    backgroundColor: BrandColors.inkSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  heroDateBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
     color: BrandColors.paper,
   },
-  navRow: {
+  heroTodayBtn: {
+    minHeight: 38,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: BrandColors.inkSoft,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroTodayText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BrandColors.soft,
+  },
+  calHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  calWeekRow: {
+    flexDirection: 'row',
+    marginBottom: 4,
+  },
+  calWeekCell: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 11,
+    fontWeight: '700',
+    color: BrandColors.muted,
+  },
+  calGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginBottom: 12,
+  },
+  calDayCell: {
+    width: '14.285%',
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 999,
+  },
+  calDayCellActive: {
+    backgroundColor: BrandColors.ink,
+  },
+  calDayText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: BrandColors.ink,
+  },
+  calDayTextActive: {
+    color: BrandColors.paper,
+  },
+  kpiSuccess: {
+    color: BrandColors.success,
+  },
+  indexRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
+  },
+  indexPill: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: BrandColors.ink,
+    backgroundColor: BrandColors.soft,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    overflow: 'hidden',
   },
   navBtn: {
     width: 44,
@@ -521,5 +809,41 @@ const local = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     overflow: 'hidden',
+  },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(20, 20, 20, 0.45)',
+    justifyContent: 'flex-end',
+    padding: 16,
+  },
+  sheetCard: {
+    backgroundColor: BrandColors.paper,
+    borderRadius: 24,
+    padding: 18,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+  },
+  sheetHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  sheetTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: BrandColors.ink,
+  },
+  sheetCloseBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: BrandColors.soft,
+  },
+  sheetCloseText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BrandColors.ink,
   },
 });
