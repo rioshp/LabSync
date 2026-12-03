@@ -119,10 +119,14 @@ export async function recordParticipation(
           throw new Error(
             `Kamu berada di luar area presensi (${Math.round(proximity.distanceMeters)} m dari lab, batas ${proximity.radiusMeters} m).`,
           );
+        const openedAt = session.openedAt;
+        if (!(openedAt instanceof Timestamp)) {
+          throw new Error('Waktu sesi dibuka belum tersedia. Hubungi asisten.');
+        }
         const now = Date.now();
         const graceDeadlineAt = new Timestamp(
-          session.startsAt.seconds + policy.gracePeriodMinutes * 60,
-          session.startsAt.nanoseconds,
+          openedAt.seconds + policy.gracePeriodMinutes * 60,
+          openedAt.nanoseconds,
         );
         const difference = now - graceDeadlineAt.toMillis();
         const late = forceLate ?? difference > 0;

@@ -22,6 +22,7 @@ import type {
   Enrollment,
   ReviewSummary,
   ScheduleState,
+  SessionReview,
 } from './types';
 
 type Change<T> = (value: T) => void;
@@ -555,6 +556,52 @@ export function subscribeSessionReviewSummary(
         throw new Error('Ringkasan ulasan tidak cocok dengan kelas sesi.');
       return parseReviewSummary(sessionId, data);
     },
+    onChange,
+    onError,
+  );
+}
+
+function parseSessionReview(id: string, data: Record<string, unknown>): SessionReview {
+  const sentiment =
+    data.sentiment === 'positive' || data.sentiment === 'neutral' || data.sentiment === 'negative'
+      ? data.sentiment
+      : null;
+  const analysisStatus =
+    data.analysisStatus === 'pending' ||
+    data.analysisStatus === 'processing' ||
+    data.analysisStatus === 'succeeded' ||
+    data.analysisStatus === 'failed'
+      ? data.analysisStatus
+      : 'failed';
+  return {
+    id,
+    studentUid: stringField(data, 'studentUid'),
+    ...(typeof data.studentNameSnapshot === 'string' && data.studentNameSnapshot.trim()
+      ? { studentNameSnapshot: data.studentNameSnapshot.trim() }
+      : {}),
+    ...(typeof data.nimSnapshot === 'string' && data.nimSnapshot.trim()
+      ? { nimSnapshot: data.nimSnapshot.trim() }
+      : {}),
+    text: stringField(data, 'text'),
+    submittedAt: timestamp(data.submittedAt, 'ulasan'),
+    sentiment,
+    analysisStatus,
+  };
+}
+
+export function subscribeSessionReviews(
+  classId: string,
+  sessionId: string,
+  onChange: Change<SessionReview[]>,
+  onError: (error: unknown) => void,
+): Stop {
+  return watchQuery(
+    'reviews',
+    [where('classId', '==', classId), where('sessionId', '==', sessionId)],
+    (snapshot) =>
+      snapshot.docs
+        .map((item) => parseSessionReview(item.id, item.data()))
+        .sort((a, b) => b.submittedAt.toMillis() - a.submittedAt.toMillis()),
     onChange,
     onError,
   );

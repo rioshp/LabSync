@@ -90,6 +90,8 @@ export async function submitReview(fields: Record<string, unknown>) {
       sessionId,
       assistantUid: attended.assistantUid,
       studentUid: uid,
+      studentNameSnapshot: attended.studentNameSnapshot,
+      nimSnapshot: attended.nimSnapshot,
       text,
       submittedAt: timestamp,
       analysisStatus,

@@ -1,7 +1,9 @@
 import { useLocalSearchParams } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useRef, useState } from 'react';
-import { Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { AuthButton, AuthError } from '@/components/auth-screen';
+import { BrandColors } from '@/constants/theme';
 import { formatDateTime } from '@/features/academic/time';
 import { formatRupiah } from '@/features/dashboard/period';
 import { LocationStatus } from '@/features/labs/location-status';
@@ -197,30 +199,97 @@ function CheckIn({ uid, classId, sessionId }: { uid: string; classId: string; se
             <Text style={styles.text}>Kebijakan presensi belum diatur oleh Aslab.</Text>
           ) : (
             <>
-              <Text style={styles.text}>
-                Batas area presensi: {policy.data.radiusMeters} meter.
-              </Text>
-              <Text style={styles.muted}>
-                Toleransi keterlambatan: {policy.data.gracePeriodMinutes} menit
-                {policy.data.fineAmount > 0
-                  ? ` · Denda terlambat: ${formatRupiah(policy.data.fineAmount)}`
-                  : ''}
-              </Text>
-              {proximity ? (
-                <Text style={styles.text}>
-                  {proximity.inside ? 'Di dalam' : 'Di luar'} area · jarak{' '}
-                  {Math.round(proximity.distanceMeters)} m.
+              <View style={local.policyStrip}>
+                <View style={local.policyPill}>
+                  <Text style={local.policyLabel}>Radius</Text>
+                  <Text style={local.policyVal}>{policy.data.radiusMeters} m</Text>
+                </View>
+                <View style={local.policyPill}>
+                  <Text style={local.policyLabel}>Toleransi</Text>
+                  <Text style={local.policyVal}>{policy.data.gracePeriodMinutes} mnt</Text>
+                </View>
+                <View style={local.policyPill}>
+                  <Text style={local.policyLabel}>Denda</Text>
+                  <Text style={local.policyVal}>
+                    {policy.data.fineAmount > 0 ? formatRupiah(policy.data.fineAmount) : 'Rp0'}
+                  </Text>
+                </View>
+              </View>
+
+              <View
+                style={[
+                  local.geofenceCard,
+                  proximity?.inside
+                    ? local.geofenceInside
+                    : proximity
+                      ? local.geofenceOutside
+                      : null,
+                ]}
+              >
+                <View
+                  style={[
+                    local.pinCircle,
+                    proximity?.inside
+                      ? local.pinCircleInside
+                      : proximity
+                        ? local.pinCircleOutside
+                        : null,
+                  ]}
+                >
+                  <SymbolView
+                    name={{ ios: 'mappin.and.ellipse', android: 'location_on', web: 'location_on' } as never}
+                    tintColor={
+                      proximity?.inside
+                        ? BrandColors.success
+                        : proximity
+                          ? BrandColors.danger
+                          : BrandColors.ink
+                    }
+                    size={22}
+                  />
+                </View>
+                <Text style={local.geofenceTitle}>
+                  {proximity
+                    ? proximity.inside
+                      ? 'Di Dalam Area Presensi'
+                      : 'Di Luar Area Presensi'
+                    : 'Memeriksa Lokasi GPS'}
                 </Text>
-              ) : null}
-              {location.sample?.accuracy != null ? (
-                <Text style={styles.muted}>
-                  Akurasi GPS ±{Math.round(location.sample.accuracy)} m
+                <Text style={local.geofenceSub}>
+                  {lab.data.name} · Batas {policy.data.radiusMeters} m
                 </Text>
+                <View style={local.geofencePills}>
+                  {proximity ? (
+                    <Text
+                      style={[
+                        local.metricPill,
+                        proximity.inside ? local.metricPillOk : local.metricPillDanger,
+                      ]}
+                    >
+                      {proximity.inside ? 'Valid' : 'Jarak'} · {Math.round(proximity.distanceMeters)} m
+                    </Text>
+                  ) : null}
+                  {location.sample?.accuracy != null ? (
+                    <Text style={local.metricPill}>
+                      Akurasi ±{Math.round(location.sample.accuracy)} m
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+
+              {policy.data.fineAmount > 0 ? (
+                <View style={local.lateNotice}>
+                  <Text style={local.lateNoticeText}>
+                    Presensi melewati toleransi {policy.data.gracePeriodMinutes} menit akan tercatat
+                    terlambat dan dikenakan denda {formatRupiah(policy.data.fineAmount)}.
+                  </Text>
+                </View>
               ) : null}
+
               <AuthError message={locationMessage} />
               <LocationStatus location={location} />
               <AuthButton
-                title="Konfirmasi presensi"
+                title="Konfirmasi presensi →"
                 busy={busy}
                 disabled={offline || !proximity?.inside || !!locationMessage}
                 onPress={() => void submit()}
@@ -233,3 +302,118 @@ function CheckIn({ uid, classId, sessionId }: { uid: string; classId: string; se
     </Page>
   );
 }
+
+const local = StyleSheet.create({
+  policyStrip: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  policyPill: {
+    flex: 1,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    backgroundColor: BrandColors.pageBackground,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 2,
+  },
+  policyLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    color: BrandColors.muted,
+  },
+  policyVal: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: BrandColors.ink,
+  },
+  geofenceCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    backgroundColor: BrandColors.pageBackground,
+    paddingVertical: 18,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    gap: 6,
+  },
+  geofenceInside: {
+    borderColor: BrandColors.success,
+    backgroundColor: BrandColors.successSoft,
+  },
+  geofenceOutside: {
+    borderColor: BrandColors.danger,
+    backgroundColor: BrandColors.paper,
+  },
+  pinCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: BrandColors.paper,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  pinCircleInside: {
+    borderColor: BrandColors.success,
+  },
+  pinCircleOutside: {
+    borderColor: BrandColors.danger,
+  },
+  geofenceTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: BrandColors.ink,
+    textAlign: 'center',
+  },
+  geofenceSub: {
+    fontSize: 12,
+    color: BrandColors.muted,
+    textAlign: 'center',
+  },
+  geofencePills: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  metricPill: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BrandColors.ink,
+    backgroundColor: BrandColors.paper,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    overflow: 'hidden',
+  },
+  metricPillOk: {
+    borderColor: BrandColors.success,
+    color: BrandColors.success,
+  },
+  metricPillDanger: {
+    borderColor: BrandColors.danger,
+    color: BrandColors.danger,
+  },
+  lateNotice: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    backgroundColor: BrandColors.soft,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  lateNoticeText: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: BrandColors.muted,
+  },
+});

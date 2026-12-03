@@ -390,7 +390,7 @@ function AssistantPracticumScreen({ classDetail }: { classDetail: boolean }) {
                                 size={13}
                                 tintColor={BrandColors.muted}
                               />
-                              <Text style={styles.description}>Ruang {session.room}</Text>
+                              <Text style={styles.description}>{session.room}</Text>
                             </View>
                           </View>
                           <View style={styles.resourceActions}>

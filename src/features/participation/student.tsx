@@ -213,12 +213,13 @@ function SessionDetail({
           !permitBlocks &&
           policy.data &&
           (current.status === 'scheduled' || current.status === 'open') ? (
-            <Text style={styles.muted}>
-              Toleransi keterlambatan: {policy.data.gracePeriodMinutes} menit
-              {policy.data.fineAmount > 0
-                ? ` · Denda terlambat: ${formatRupiah(policy.data.fineAmount)}`
-                : ''}
-            </Text>
+            <View style={local.policyPillRow}>
+              <Text style={local.policyPill}>Radius {policy.data.radiusMeters} m</Text>
+              <Text style={local.policyPill}>Toleransi {policy.data.gracePeriodMinutes} mnt</Text>
+              <Text style={local.policyPill}>
+                Denda {policy.data.fineAmount > 0 ? formatRupiah(policy.data.fineAmount) : 'Rp 0'}
+              </Text>
+            </View>
           ) : null}
 
           {permit ? (
@@ -868,6 +869,23 @@ const local = StyleSheet.create({
     borderColor: BrandColors.line,
     padding: 14,
     gap: 8,
+  },
+  policyPillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  policyPill: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BrandColors.ink,
+    backgroundColor: BrandColors.pageBackground,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    overflow: 'hidden',
   },
   actionStack: {
     gap: 10,

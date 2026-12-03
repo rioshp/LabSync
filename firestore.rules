@@ -365,11 +365,6 @@ service cloud.firestore {
           && data.createdAt == request.time && data.updatedAt == request.time
           && pairedSessionCount(data, 1, 0);
       }
-      function confirmedOpening(data) {
-        let policy = get(/databases/$(database)/documents/settings/practicumPolicy).data;
-        return data.lateOpenConfirmed is bool && policy.gracePeriodMinutes is int
-          && (data.lateOpenConfirmed || request.time <= data.startsAt + duration.value(policy.gracePeriodMinutes, 'm'));
-      }
       function validClosingRecap(before, after) {
         let existing = before.get('recap', null);
         let recap = existing == null ? {'present': null, 'late': null, 'excused': null} : existing;
@@ -384,10 +379,9 @@ service cloud.firestore {
             && changed.hasOnly(['moduleTitle', 'room', 'startsAt', 'endsAt', 'labId', 'updatedAt'])
             && validSchedule(after, parent.get('labId', null)))
           || (before.status == 'scheduled' && after.status == 'open' && assignedClass(parent)
-            && changed.hasOnly(['status', 'openedAt', 'openedBy', 'updatedAt', 'lateOpenConfirmed'])
+            && changed.hasOnly(['status', 'openedAt', 'openedBy', 'updatedAt'])
             && before.get('recap', null) is map
             && after.openedAt == request.time && after.openedBy == request.auth.uid && validSchedule(after, before.labId)
-            && confirmedOpening(after)
             && pairedSessionCount(after, 0, 1))
           || (before.status == 'open' && after.status == 'closed' && assignedClass(parent)
             && changed.hasOnly(['status', 'closedAt', 'closedBy', 'updatedAt', 'presentCount', 'lateCount', 'excusedCount'])
@@ -554,13 +548,14 @@ service cloud.firestore {
     }
 
     function validAttendanceTiming(id, data, session, policy) {
-      let deadline = session.startsAt + duration.value(policy.gracePeriodMinutes, 'm');
       let fine = /databases/$(database)/documents/fines/$(id);
-      return data.gracePeriodMinutes == policy.gracePeriodMinutes && data.graceDeadlineAt == deadline
+      return session.get('openedAt', null) is timestamp
+        && data.gracePeriodMinutes == policy.gracePeriodMinutes
+        && data.graceDeadlineAt == session.openedAt + duration.value(policy.gracePeriodMinutes, 'm')
         && data.fineAmount == policy.fineAmount
-        && ((request.time <= deadline && data.attendanceStatus == 'on_time'
+        && ((request.time <= data.graceDeadlineAt && data.attendanceStatus == 'on_time'
               && data.lateMinutes == 0 && data.fineId == null && !existsAfter(fine))
-          || (request.time > deadline && data.attendanceStatus == 'late'
+          || (request.time > data.graceDeadlineAt && data.attendanceStatus == 'late'
               && data.lateMinutes is int && data.lateMinutes >= 1
               && ((policy.fineAmount == 0 && data.fineId == null && !existsAfter(fine))
                 || (policy.fineAmount > 0 && data.fineId == id && pairedLateFine(fine, id)))));
@@ -686,11 +681,14 @@ service cloud.firestore {
       function validReview(data) {
         let attendance = get(currentStudentRecord('attendances', data.sessionId)).data;
         let session = get(sessionPath(data.sessionId)).data;
-        return data.keys().hasOnly(['classId', 'sessionId', 'assistantUid', 'studentUid', 'text',
+        return data.keys().hasOnly(['classId', 'sessionId', 'assistantUid', 'studentUid',
+          'studentNameSnapshot', 'nimSnapshot', 'text',
           'submittedAt', 'analysisStatus', 'sentiment', 'modelVersion', 'analyzedAt'])
           && reviewId == data.sessionId + '~' + request.auth.uid
           && data.studentUid == request.auth.uid && attendance.studentUid == data.studentUid
           && attendance.classId == data.classId && attendance.assistantUid == data.assistantUid
+          && data.studentNameSnapshot == attendance.studentNameSnapshot
+          && data.nimSnapshot == attendance.nimSnapshot
           && session.classId == data.classId && session.status in ['open', 'closed']
           && session.assistantUid == data.assistantUid
           && validText(data.text, 1000) && data.text.size() >= 10
@@ -706,7 +704,9 @@ service cloud.firestore {
         return next.updatedAt == request.time && next.classId == data.classId
           && next.assistantUid == data.assistantUid && summaryCounts(prior, next, data.sentiment);
       }
-      allow read: if ownsAsStudent(resource.data.studentUid);
+      allow read: if ownsAsStudent(resource.data.studentUid)
+        || isAssignedAsprak(resource.data.classId)
+        || classOwner(resource.data.classId, false);
       allow get: if ownMissingPair(reviewId);
       allow create: if hasRole('praktikan') && validReview(request.resource.data)
         && pairedSummary(request.resource.data);

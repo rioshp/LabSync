@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -24,19 +24,26 @@ const BACKDROP_SOURCES = {
 } as const;
 
 /** Latar ambient monokrom lembut per area layar (paper waves, topographic contour, ink blobs). */
-export function ScreenBackdrop({ variant }: { variant: keyof typeof BACKDROP_SOURCES }) {
+export const ScreenBackdrop = memo(function ScreenBackdrop({
+  variant,
+}: {
+  variant: keyof typeof BACKDROP_SOURCES;
+}) {
   const { source, opacity } = BACKDROP_SOURCES[variant];
   return (
     <Image
       source={source}
       contentFit="cover"
       contentPosition="top"
+      cachePolicy="memory-disk"
+      transition={0}
+      recyclingKey={variant}
       pointerEvents="none"
       accessible={false}
       style={[StyleSheet.absoluteFill, { opacity }]}
     />
   );
-}
+});
 
 /** Logo CS Graph Cycle (Opsi 07) — 3 simpul segitiga terhubung, dirender dari aset SVG lokal. */
 export function CsGraphLogo({

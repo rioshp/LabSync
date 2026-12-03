@@ -140,16 +140,24 @@ export function StudentPaymentHistoryScreen() {
             <Text style={local.amountText}>{formatRupiah(payment.amount)}</Text>
 
             <View style={local.metaBox}>
-              <Text style={ui.muted}>Order ID: {payment.orderId}</Text>
-              <Text style={ui.muted}>
-                Tanggal Tagihan: {formatDateTime(payment.fineCreatedAt.toDate(), snap.timeZone)}
-              </Text>
-              <Text style={ui.muted}>
-                Waktu Transaksi: {formatDateTime(txDate, snap.timeZone)}
-              </Text>
-              <Text style={ui.muted}>
-                Metode Pembayaran: {payment.paymentType ?? 'Midtrans Sandbox'}
-              </Text>
+              <View style={local.receiptRow}>
+                <Text style={local.receiptKey}>Order ID</Text>
+                <Text style={local.receiptVal}>{payment.orderId}</Text>
+              </View>
+              <View style={local.receiptRow}>
+                <Text style={local.receiptKey}>Tanggal Tagihan</Text>
+                <Text style={local.receiptVal}>
+                  {formatDateTime(payment.fineCreatedAt.toDate(), snap.timeZone)}
+                </Text>
+              </View>
+              <View style={local.receiptRow}>
+                <Text style={local.receiptKey}>Waktu Transaksi</Text>
+                <Text style={local.receiptVal}>{formatDateTime(txDate, snap.timeZone)}</Text>
+              </View>
+              <View style={local.receiptRow}>
+                <Text style={local.receiptKey}>Metode</Text>
+                <Text style={local.receiptVal}>{payment.paymentType ?? 'Midtrans Sandbox'}</Text>
+              </View>
             </View>
 
             {payment.status === 'pending' ? (
@@ -226,7 +234,27 @@ const local = StyleSheet.create({
     color: BrandColors.ink,
   },
   metaBox: {
-    gap: 2,
+    marginTop: 2,
+  },
+  receiptRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 7,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: BrandColors.line,
+  },
+  receiptKey: {
+    fontSize: 12,
+    color: BrandColors.muted,
+  },
+  receiptVal: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BrandColors.ink,
+    textAlign: 'right',
+    flexShrink: 1,
   },
   actions: {
     gap: 8,

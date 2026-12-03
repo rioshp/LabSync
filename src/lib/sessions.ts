@@ -3,7 +3,6 @@ import { createId, firestoreSession, readId, readText } from './firestore-input'
 import { readCoordinates } from './location';
 import { canOperateClass } from './class-access';
 import { firebaseErrorCode } from './firebase-error';
-import { PRACTICUM_POLICY_PATH, readPracticumPolicy } from './practicum-policy';
 
 export type SessionAction =
   | 'createSession'
@@ -48,12 +47,10 @@ export async function changeSession(action: SessionAction, fields: Record<string
   const ref = doc(db, 'sessions', sessionId);
   const requestedSchedule =
     action === 'createSession' || action === 'updateSession' ? sessionSchedule(fields) : null;
-  let nearOpeningDeadline = false;
   let attemptedClose = false;
 
-  const change = (promptAfterServerRejection = false) =>
+  const change = () =>
     runTransaction(db, async (tx) => {
-      nearOpeningDeadline = false;
       attemptedClose = false;
       const classData = (await tx.get(classRef)).data();
       const session = (await tx.get(ref)).data();
@@ -108,21 +105,10 @@ export async function changeSession(action: SessionAction, fields: Record<string
           throw new Error('Laboratorium tidak aktif. Pilih laboratorium lain.');
         readCoordinates(lab);
       }
-      let lateOpenConfirmed = false;
       if (action === 'openSession') {
         if (session!.status !== 'scheduled') throw new Error('Status sesi sudah berubah.');
         if (!session!.recap)
           throw new Error('Sesi belum memiliki penghitung rekap. Buat ulang sesi sebelum membuka.');
-        const policy = readPracticumPolicy((await tx.get(doc(db, PRACTICUM_POLICY_PATH))).data());
-        const startsAt = session!.startsAt.toMillis();
-        const deadline = startsAt + policy.gracePeriodMinutes * 60_000;
-        const now = Date.now();
-        const openingConfirmation = `${sessionId}:${startsAt}:${policy.gracePeriodMinutes}:${policy.fineAmount}`;
-        lateOpenConfirmed = fields.openingConfirmation === openingConfirmation;
-        if (promptAfterServerRejection || (now > deadline && !lateOpenConfirmed))
-          return { openingConfirmation };
-        if (fields.previewOpening === true) return { changed: false };
-        nearOpeningDeadline = !lateOpenConfirmed && deadline - now <= 120_000;
       }
       const timestamp = serverTimestamp();
       // Publish safe map data with the source session; never expose private class collections.
@@ -212,7 +198,7 @@ export async function changeSession(action: SessionAction, fields: Record<string
       tx.update(ref, {
         status: transition.to,
         [transition.timestamp]: timestamp,
-        ...(action === 'openSession' ? { openedBy: uid, lateOpenConfirmed } : {}),
+        ...(action === 'openSession' ? { openedBy: uid } : {}),
         ...(action === 'closeSession'
           ? {
               closedBy: uid,
@@ -231,10 +217,6 @@ export async function changeSession(action: SessionAction, fields: Record<string
     return await change();
   } catch (error) {
     if (firebaseErrorCode(error) !== 'permission-denied') throw error;
-    if (nearOpeningDeadline) {
-      // The server can cross the deadline before the device clock. Ask again without writing.
-      return change(true);
-    }
     if (attemptedClose) return change();
     throw error;
   }

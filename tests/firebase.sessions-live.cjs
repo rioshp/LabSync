@@ -214,15 +214,7 @@ async function checkTransactions(owner, first, second, outsider, student, otherS
     reason: 'Izin untuk pengujian integrasi sesi.',
   });
   await second.decidePermit({ permitId: permit.id, decision: 'approved' });
-  const prompt = await second.changeSession('openSession', fields);
-  assert.ok(prompt.openingConfirmation);
-  assert.equal((await getDocFromServer(studentSession)).data().status, 'scheduled');
-  await observeStatus(studentSession, 'open', () =>
-    second.changeSession('openSession', {
-      ...fields,
-      openingConfirmation: prompt.openingConfirmation,
-    }),
-  );
+  await observeStatus(studentSession, 'open', () => second.changeSession('openSession', fields));
   assert.equal((await getDocFromServer(studentSession)).data().openedBy, second.uid);
   const attendanceId = sessionId + '~' + student.uid;
   await assert.rejects(
@@ -240,16 +232,20 @@ async function checkTransactions(owner, first, second, outsider, student, otherS
     });
   await Promise.all([checkIn(), checkIn()]);
   const attendance = await getDocFromServer(doc(student.db, 'attendances', attendanceId));
-  assert.equal(attendance.data()?.attendanceStatus, 'late');
+  const expectedLate = policy.gracePeriodMinutes === 0;
+  assert.equal(attendance.data()?.attendanceStatus, expectedLate ? 'late' : 'on_time');
   const fine = await getDocFromServer(doc(student.db, 'fines', attendanceId));
-  if (policy.fineAmount > 0) assert.equal(fine.data()?.amount, policy.fineAmount);
+  if (expectedLate && policy.fineAmount > 0) assert.equal(fine.data()?.amount, policy.fineAmount);
   else assert.equal(fine.exists(), false);
   for (const name of ['attendances', 'fines']) {
     assert.equal((await getDocFromServer(doc(otherStudent.db, name, permit.id))).exists(), false);
   }
   await observeStatus(studentSession, 'closed', () => first.changeSession('closeSession', fields));
   const closed = (await getDocFromServer(studentSession)).data();
-  assert.deepEqual([closed.presentCount, closed.lateCount, closed.excusedCount], [1, 1, 1]);
+  assert.deepEqual(
+    [closed.presentCount, closed.lateCount, closed.excusedCount],
+    [1, expectedLate ? 1 : 0, 1],
+  );
   const projection = await getDocFromServer(doc(student.db, 'labSchedules', sessionId));
   assert.equal(projection.data()?.status, 'closed');
   await checkClosingRace(first, second, student, otherStudent, idClass, run, coords);

@@ -1,8 +1,9 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
+import { Text } from 'react-native';
 
 import { AuthButton, AuthError, AuthField } from '@/components/auth-screen';
-import { Card, Feedback, Page } from '@/features/participation/ui';
+import { Card, Feedback, Page, styles } from '@/features/participation/ui';
 import type { ManagedClass } from '@/lib/classes';
 import type { Course } from '@/lib/courses';
 import { mutate, newRequestId } from '@/lib/mutations';
@@ -37,7 +38,7 @@ function MasterForm({ kind }: { kind: 'course' | 'class' }) {
   if (initialClass && !courseOptions.some((item) => item.id === initialClass.courseId))
     courseOptions.push({ id: initialClass.courseId, label: initialClass.courseName });
   return (
-    <Page detail title={`${id ? 'Ubah' : 'Tambah'} ${title}`}>
+    <Page detail title={`${id ? 'Ubah' : 'Tambah'} ${title}`} backdrop="topo">
       <Feedback {...resource} retry={retry} />
       {kind === 'class' ? (
         <>
@@ -65,6 +66,12 @@ function MasterForm({ kind }: { kind: 'course' | 'class' }) {
 }
 
 type Choice = { id: string; label: string };
+
+const TIMEZONE_CHOICES: Choice[] = [
+  { id: 'Asia/Jakarta', label: 'Asia/Jakarta (WIB)' },
+  { id: 'Asia/Makassar', label: 'Asia/Makassar (WITA)' },
+  { id: 'Asia/Jayapura', label: 'Asia/Jayapura (WIT)' },
+];
 
 function MasterEditor({
   id,
@@ -108,51 +115,65 @@ function MasterEditor({
     }
   }
 
+  const timeZoneChoices = TIMEZONE_CHOICES.some((item) => item.id === timeZone)
+    ? TIMEZONE_CHOICES
+    : [...TIMEZONE_CHOICES, { id: timeZone, label: timeZone }];
+
   return (
     <Card>
       <AuthField
         label={kind === 'course' ? 'Nama mata kuliah' : 'Nama kelas'}
+        placeholder={kind === 'course' ? 'Contoh: Pemrograman Perangkat Keras' : 'Contoh: PPK C3'}
         value={name}
         onChangeText={setName}
         maxLength={100}
         editable={!action.busy}
       />
       {kind === 'course' ? (
-        <AuthField
-          label="Kode mata kuliah (opsional)"
-          value={code}
-          onChangeText={setCode}
-          maxLength={30}
-          editable={!action.busy}
-        />
+        <>
+          <AuthField
+            label="Kode mata kuliah (opsional)"
+            placeholder="Contoh: IF-305"
+            value={code}
+            onChangeText={setCode}
+            maxLength={30}
+            editable={!action.busy}
+          />
+          <Text style={styles.muted}>
+            Mata kuliah aktif dapat menaungi beberapa kelas praktikum dan menjadi acuan Bulk Kelas
+            CSV.
+          </Text>
+        </>
       ) : (
         <>
           <OptionPicker
-            label="Pilih mata kuliah aktif"
+            label="Mata kuliah aktif"
+            placeholder="Pilih mata kuliah aktif"
             choices={courses}
             selected={courseId}
             onSelect={setCourseId}
             disabled={action.busy}
           />
           <OptionPicker
-            label="Pilih ruangan lab aktif"
+            label="Ruangan lab aktif"
+            placeholder="Pilih ruangan lab aktif"
             choices={labs}
             selected={labId}
             onSelect={setLabId}
             disabled={action.busy || !!classroom?.unfinishedSessionCount}
           />
-          <AuthField
-            label="Zona waktu IANA"
-            value={timeZone}
-            onChangeText={setTimeZone}
-            autoCapitalize="none"
-            editable={!action.busy}
+          <OptionPicker
+            label="Zona waktu (IANA)"
+            choices={timeZoneChoices}
+            selected={timeZone}
+            onSelect={setTimeZone}
+            disabled={action.busy}
           />
         </>
       )}
       <AuthError message={action.error} />
       <AuthButton
-        title="Simpan"
+        title={kind === 'course' ? 'Simpan mata kuliah' : 'Simpan kelas'}
         busy={action.busy}
         disabled={!name.trim() || (kind === 'class' && (!courseId || !labId || !timeZone.trim()))}
         onPress={() => void save()}

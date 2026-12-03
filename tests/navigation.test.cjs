@@ -33,6 +33,7 @@ function rootScreens(session) {
   const Stack = { Screen: 'screen', Protected: 'protected' };
   const Root = loadTypeScript('src/app/_layout.tsx', {
     'expo-router': { Stack },
+    '@/constants/theme': { BrandColors: { pageBackground: '#ECEBE7' } },
     '@/features/academic/useAcademic': { AssistantClassesProvider: 'classes-provider' },
     '@/hooks/useAuth': { AuthProvider: 'provider', useAuth: () => session },
     '@/hooks/useNotifications': { useNotifications: () => ({}) },
@@ -425,6 +426,25 @@ test('session detail opens the selected tab and loads data only for that tab', (
             failedCount: 0,
           });
         },
+        useSessionReviews: (_uid, classId, id) => {
+          assert.deepEqual([classId, id], summarySession);
+          return data(
+            id
+              ? [
+                  {
+                    id: 'query~mhs1',
+                    studentUid: 'mhs1',
+                    studentNameSnapshot: 'Praktikan A',
+                    nimSnapshot: '260001',
+                    text: 'Materi praktikum sangat membantu dan mudah dipahami.',
+                    submittedAt: { toDate: () => new Date(0) },
+                    sentiment: 'positive',
+                    analysisStatus: 'succeeded',
+                  },
+                ]
+              : [],
+          );
+        },
       },
       '@/features/participation/data': {
         useLive: () => ({ data: [], loading: false, error: null }),
@@ -449,6 +469,8 @@ test('session detail opens the selected tab and loads data only for that tab', (
     )
     .props.onPress();
   assert.ok(includesLabel(tree(), 'Sentimen ulasan mahasiswa'));
+  assert.ok(includesLabel(tree(), 'Ulasan praktikan'));
+  assert.ok(includesLabel(tree(), 'Praktikan A'));
   assert.ok(!includesLabel(tree(), 'Rekap presensi'));
   assert.equal(attendanceSession, null);
   assert.deepEqual(summarySession, ['basis-data', 'query']);

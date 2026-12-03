@@ -73,7 +73,6 @@ function ProfileContent({ user, profile }: { user: User; profile: UserProfile })
               <CsGraphLogo size={26} inverted />
               <Text style={styles.topTitle}>Profil</Text>
             </View>
-            <LogoutButton inverted />
           </View>
 
           <View style={styles.avatarBlock}>
@@ -129,6 +128,7 @@ function ProfileContent({ user, profile }: { user: User; profile: UserProfile })
               }
               onPress={saveProfile}
             />
+            <LogoutButton fullWidth />
             {feedback ? (
               feedback.error ? (
                 <AuthError message={feedback.text} />

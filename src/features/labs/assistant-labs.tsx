@@ -1,14 +1,20 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AuthButton, AuthError, AuthField } from '@/components/auth-screen';
+import { BrandColors } from '@/constants/theme';
 import { useAslabScope } from '@/features/aslab/management-data';
 import { useManagementAction } from '@/features/aslab/management-ui';
 import { useLive } from '@/features/participation/data';
 import { Card, Feedback, Page, styles } from '@/features/participation/ui';
 import { mutate, newRequestId } from '@/lib/mutations';
-import { PRACTICUM_POLICY_PATH, type PracticumPolicy } from '@/lib/practicum-policy';
+import {
+  DEFAULT_PRACTICUM_POLICY,
+  PRACTICUM_POLICY_PATH,
+  type PracticumPolicy,
+} from '@/lib/practicum-policy';
 
 import LabLocationPicker, { type LabLocationDraft } from './lab-location-picker';
 import type { Lab } from './types';
@@ -23,7 +29,7 @@ export default function LabForm() {
     attempt,
   );
   return (
-    <Page detail title={id ? 'Ubah ruangan lab' : 'Tambah ruangan lab'}>
+    <Page detail title={id ? 'Ubah ruangan lab' : 'Tambah ruangan lab'} backdrop="topo">
       <Feedback {...lab} retry={() => setAttempt((value) => value + 1)} />
       {!lab.loading && !lab.error ? (
         id && lab.data?.aslabUid !== uid ? (
@@ -74,17 +80,33 @@ function LabEditor({ uid, lab }: { uid: string; lab: Lab | null }) {
         maxLength={500}
         multiline
       />
-      <Text style={styles.muted}>
-        {location
-          ? `${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`
-          : 'Belum memilih lokasi.'}
-      </Text>
-      <AuthButton
-        title="Pilih lokasi di peta"
-        variant="outline"
-        onPress={() => setPicking(true)}
-        disabled={action.busy}
-      />
+      <View style={local.locationCard}>
+        <SymbolView
+          name={{ ios: 'mappin.and.ellipse', android: 'location_on', web: 'location_on' } as never}
+          tintColor={BrandColors.ink}
+          size={26}
+        />
+        <Text style={local.coordsText}>
+          {location
+            ? `${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`
+            : 'Lokasi belum dipilih'}
+        </Text>
+        <Text style={local.radiusText}>
+          Radius global {policy.data?.radiusMeters ?? DEFAULT_PRACTICUM_POLICY.radiusMeters} m
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          disabled={action.busy}
+          onPress={() => setPicking(true)}
+          style={({ pressed }) => [
+            local.mapBtn,
+            action.busy && local.disabled,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text style={local.mapBtnText}>Pilih lokasi di peta</Text>
+        </Pressable>
+      </View>
       <AuthError message={action.error} />
       <AuthButton
         title="Simpan ruangan"
@@ -106,3 +128,44 @@ function LabEditor({ uid, lab }: { uid: string; lab: Lab | null }) {
     </Card>
   );
 }
+
+const local = StyleSheet.create({
+  locationCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    backgroundColor: BrandColors.pageBackground,
+    padding: 18,
+    alignItems: 'center',
+    gap: 6,
+  },
+  coordsText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: BrandColors.ink,
+    textAlign: 'center',
+  },
+  radiusText: {
+    fontSize: 12,
+    color: BrandColors.muted,
+    marginBottom: 4,
+  },
+  mapBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: BrandColors.line,
+    backgroundColor: BrandColors.paper,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mapBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: BrandColors.ink,
+  },
+  disabled: {
+    opacity: 0.5,
+  },
+});

@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 
+import { BrandColors } from '@/constants/theme';
 import { AssistantClassesProvider } from '@/features/academic/useAcademic';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
 import { useNotifications } from '@/hooks/useNotifications';
@@ -19,10 +20,20 @@ function RootNavigator() {
 
   return (
     <AssistantClassesProvider uid={signedIn && role === 'asisten' ? user?.uid : undefined}>
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="index" options={{ animation: 'none' }} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: 'ios_from_right',
+          animationDuration: 220,
+          gestureEnabled: true,
+          fullScreenGestureEnabled: true,
+          freezeOnBlur: true,
+          contentStyle: { backgroundColor: BrandColors.pageBackground },
+        }}
+      >
+        <Stack.Screen name="index" options={{ animation: 'fade' }} />
         <Stack.Protected guard={!user}>
-          <Stack.Screen name="register" options={{ animation: 'none' }} />
+          <Stack.Screen name="register" options={{ animation: 'fade' }} />
         </Stack.Protected>
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="(tabs)" />
