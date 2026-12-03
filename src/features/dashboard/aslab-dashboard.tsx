@@ -383,31 +383,33 @@ export function AslabDashboard() {
                       style={({ pressed }) => [local.activityHeader, pressed && ui.pressed]}
                     >
                       <View style={local.rowBetween}>
-                        <View style={local.indexBadge}>
-                          <Text style={local.indexBadgeText}>{indexLabel}</Text>
+                        <View style={local.titleInlineRow}>
+                          <View style={local.indexBadge}>
+                            <Text style={local.indexBadgeText}>{indexLabel}</Text>
+                          </View>
+                          <Text numberOfLines={1} style={local.activityTitle}>
+                            {item.courseName} · {item.className}
+                          </Text>
                         </View>
                         <Text
                           style={
                             hasLive
-                              ? ui.badge
+                              ? local.compactBadgeDark
                               : hasScheduled || hasAnySession
-                                ? ui.badgeSoft
+                                ? local.compactBadgeSoft
                                 : local.badgeNeutral
                           }
                         >
                           {badgeLabel}
                         </Text>
                       </View>
-                      <Text style={local.activityTitle}>
-                        {item.courseName} · {item.className}
-                      </Text>
                       <View style={local.metaRow}>
                         <SymbolView
                           name={{ ios: 'mappin.and.ellipse', android: 'place', web: 'place' } as never}
-                          size={13}
+                          size={12}
                           tintColor={BrandColors.muted}
                         />
-                        <Text style={local.metaText}>
+                        <Text numberOfLines={1} style={local.metaText}>
                           {item.labName} · {item.studentCount} praktikan aktif
                         </Text>
                       </View>
@@ -459,23 +461,19 @@ export function AslabDashboard() {
                               <View style={local.metaRow}>
                                 <SymbolView
                                   name={{ ios: 'clock', android: 'schedule', web: 'schedule' } as never}
-                                  size={13}
+                                  size={12}
                                   tintColor={BrandColors.muted}
                                 />
-                                <Text style={local.metaText}>
+                                <Text numberOfLines={1} style={local.metaText}>
                                   {formatDateTime(
                                     new Date(session.startsAt.toMillis()),
                                     item.timeZone,
                                   )}
+                                  {(session.status === 'closed' || isOpen) && hasCounts
+                                    ? ` · ${session.presentCount ?? 0} tepat · ${session.lateCount ?? 0} telat · ${session.excusedCount ?? 0} izin`
+                                    : ''}
                                 </Text>
                               </View>
-                              {session.status === 'closed' || isOpen ? (
-                                <Text style={local.recapLine}>
-                                  {hasCounts
-                                    ? `Tepat Waktu: ${session.presentCount ?? 0} · Terlambat: ${session.lateCount ?? 0} · Izin: ${session.excusedCount ?? 0}`
-                                    : 'Ketuk untuk lihat detail presensi'}
-                                </Text>
-                              ) : null}
                             </Pressable>
                           );
                         })}
@@ -750,69 +748,97 @@ const local = StyleSheet.create({
   },
   activityCard: {
     backgroundColor: BrandColors.paper,
-    borderRadius: 22,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: BrandColors.line,
-    padding: 16,
-    gap: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    gap: 8,
     overflow: 'hidden',
     shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.05,
-    shadowRadius: 14,
-    elevation: 2,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 1,
   },
   activityCardLive: {
     borderWidth: 1.5,
     borderColor: BrandColors.ink,
   },
   activityHeader: {
-    gap: 6,
+    gap: 4,
+  },
+  titleInlineRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
   },
   indexBadge: {
-    alignSelf: 'flex-start',
     backgroundColor: BrandColors.pageBackground,
     borderWidth: 1,
     borderColor: BrandColors.line,
     borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
   },
   indexBadgeText: {
     color: BrandColors.ink,
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   activityTitle: {
-    fontSize: 16,
+    flex: 1,
+    fontSize: 14,
     fontWeight: '800',
     color: BrandColors.ink,
     letterSpacing: -0.2,
   },
+  compactBadgeDark: {
+    color: BrandColors.paper,
+    backgroundColor: BrandColors.ink,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    fontSize: 11,
+    fontWeight: '800',
+    overflow: 'hidden',
+  },
+  compactBadgeSoft: {
+    color: BrandColors.ink,
+    backgroundColor: BrandColors.soft,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    fontSize: 11,
+    fontWeight: '700',
+    overflow: 'hidden',
+  },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
   metaText: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: BrandColors.muted,
     flexShrink: 1,
   },
   sessionList: {
-    gap: 8,
-    paddingTop: 10,
+    gap: 6,
+    paddingTop: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: BrandColors.line,
   },
   sessionTile: {
-    borderRadius: 16,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: BrandColors.line,
     backgroundColor: BrandColors.pageBackground,
-    padding: 12,
-    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 3,
   },
   sessionTileOpen: {
     borderColor: BrandColors.ink,
@@ -820,26 +846,22 @@ const local = StyleSheet.create({
   },
   sessionTitle: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
     color: BrandColors.ink,
   },
-  recapLine: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: BrandColors.inkSoft,
-  },
   financeCard: {
     backgroundColor: BrandColors.paper,
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: BrandColors.line,
-    padding: 15,
-    gap: 8,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    gap: 4,
     shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
+    shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.04,
-    shadowRadius: 10,
+    shadowRadius: 8,
     elevation: 1,
   },
   navBtn: {
@@ -882,26 +904,27 @@ const local = StyleSheet.create({
     flexBasis: '48%',
     flexGrow: 1,
     backgroundColor: BrandColors.paper,
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: BrandColors.line,
-    padding: 14,
-    gap: 3,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 2,
   },
   kpiValue: {
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: '800',
     color: BrandColors.ink,
     letterSpacing: -0.5,
   },
   kpiValueSmall: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
     color: BrandColors.ink,
     letterSpacing: -0.3,
   },
   kpiLabel: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
     color: BrandColors.inkSoft,
   },
@@ -939,10 +962,10 @@ const local = StyleSheet.create({
   },
   statusPill: {
     borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
     borderRadius: 999,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
     overflow: 'hidden',
   },
@@ -951,10 +974,10 @@ const local = StyleSheet.create({
     backgroundColor: BrandColors.paper,
     borderWidth: 1,
     borderColor: BrandColors.line,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
     borderRadius: 999,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
     overflow: 'hidden',
   },
