@@ -176,7 +176,7 @@ export default function ScheduleScreen() {
                     <View style={styles.detailRow}>
                       <SymbolView
                         name={{ ios: 'calendar', android: 'calendar_today', web: 'calendar_today' }}
-                        size={14}
+                        size={13}
                         tintColor={BrandColors.muted}
                       />
                       <Text accessibilityLabel={`Tanggal: ${dateLabel}`} style={styles.detailValue}>
@@ -186,7 +186,7 @@ export default function ScheduleScreen() {
                     <View style={styles.detailRow}>
                       <SymbolView
                         name={{ ios: 'clock', android: 'schedule', web: 'schedule' }}
-                        size={14}
+                        size={13}
                         tintColor={BrandColors.muted}
                       />
                       <Text accessibilityLabel={`Waktu: ${timeLabel}`} style={styles.detailValue}>
@@ -196,14 +196,14 @@ export default function ScheduleScreen() {
                     <View style={styles.detailRow}>
                       <SymbolView
                         name={{ ios: 'mappin.and.ellipse', android: 'place', web: 'place' }}
-                        size={14}
+                        size={13}
                         tintColor={BrandColors.muted}
                       />
                       <Text
                         accessibilityLabel={`Ruangan: ${session.room}`}
                         style={styles.detailValue}
                       >
-                        Ruang {session.room}
+                        {session.room}
                       </Text>
                     </View>
                   </View>

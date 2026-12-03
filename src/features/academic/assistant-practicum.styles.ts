@@ -296,12 +296,16 @@ export const styles = StyleSheet.create({
     borderColor: BrandColors.ink,
   },
   metaList: {
-    gap: 5,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 12,
+    rowGap: 4,
   },
   metaIconRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 4,
   },
   resourceActions: {
     flexDirection: 'row',
