@@ -7,7 +7,13 @@ import { BottomSheetModal } from '@/components/labsync-brand';
 import { BrandColors } from '@/constants/theme';
 import { getAuthErrorMessage, logout } from '@/lib/auth';
 
-export function LogoutButton({ inverted = false }: { inverted?: boolean }) {
+export function LogoutButton({
+  inverted = false,
+  fullWidth = false,
+}: {
+  inverted?: boolean;
+  fullWidth?: boolean;
+}) {
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,38 +34,50 @@ export function LogoutButton({ inverted = false }: { inverted?: boolean }) {
 
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Keluar"
-        accessibilityState={{ disabled: busy, busy }}
-        disabled={busy}
-        onPress={() => {
-          setError(null);
-          setConfirmVisible(true);
-        }}
-        style={({ pressed }) => [
-          styles.button,
-          inverted && styles.buttonInverted,
-          pressed && styles.pressed,
-        ]}
-      >
-        {busy ? (
-          <ActivityIndicator size="small" color={inverted ? BrandColors.paper : BrandColors.ink} />
-        ) : (
-          <>
-            <SymbolView
-              name={{
-                ios: 'rectangle.portrait.and.arrow.right',
-                android: 'logout',
-                web: 'logout',
-              }}
-              tintColor={inverted ? BrandColors.paper : BrandColors.ink}
-              size={15}
-            />
-            <Text style={[styles.label, inverted && styles.labelInverted]}>Keluar</Text>
-          </>
-        )}
-      </Pressable>
+      {fullWidth ? (
+        <AuthButton
+          title="Keluar akun"
+          variant="danger"
+          busy={busy}
+          onPress={() => {
+            setError(null);
+            setConfirmVisible(true);
+          }}
+        />
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Keluar"
+          accessibilityState={{ disabled: busy, busy }}
+          disabled={busy}
+          onPress={() => {
+            setError(null);
+            setConfirmVisible(true);
+          }}
+          style={({ pressed }) => [
+            styles.button,
+            inverted && styles.buttonInverted,
+            pressed && styles.pressed,
+          ]}
+        >
+          {busy ? (
+            <ActivityIndicator size="small" color={inverted ? BrandColors.paper : BrandColors.ink} />
+          ) : (
+            <>
+              <SymbolView
+                name={{
+                  ios: 'rectangle.portrait.and.arrow.right',
+                  android: 'logout',
+                  web: 'logout',
+                }}
+                tintColor={inverted ? BrandColors.paper : BrandColors.ink}
+                size={15}
+              />
+              <Text style={[styles.label, inverted && styles.labelInverted]}>Keluar</Text>
+            </>
+          )}
+        </Pressable>
+      )}
 
       <BottomSheetModal
         visible={confirmVisible}

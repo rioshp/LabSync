@@ -153,6 +153,16 @@ export default function AppTabs() {
         backBehavior="history"
         tabBar={(props) => <FloatingPillTabBar {...props} role={role} />}
         screenOptions={{
+          animation: 'shift',
+          lazy: false,
+          freezeOnBlur: true,
+          sceneStyle: { backgroundColor: BrandColors.pageBackground },
+          transitionSpec: {
+            animation: 'timing',
+            config: {
+              duration: 180,
+            },
+          },
           headerStyle: { backgroundColor: BrandColors.pageBackground },
           headerTintColor: BrandColors.ink,
           headerTitleAlign: 'left',
@@ -164,7 +174,7 @@ export default function AppTabs() {
             name="aslab/dashboard"
             options={{
               title: 'Dashboard',
-              headerBackground: () => <HeaderBackdrop variant="waves" />,
+              headerBackground: () => <HeaderBackdrop variant="topo" />,
               headerTitle: () => <HeaderTitle title="Dashboard Aslab" />,
               tabBarIcon: ({ color, size }) => (
                 <TabIcon ios="chart.bar" android="bar_chart" color={color} size={size} />
@@ -202,6 +212,7 @@ export default function AppTabs() {
           name="peta"
           options={{
             title: 'Peta Lab',
+            lazy: true,
             headerTitle: () => <HeaderTitle title="Peta laboratorium" />,
             tabBarIcon: ({ color, size }) => (
               <TabIcon ios="map" android="map" color={color} size={size} />
@@ -248,6 +259,7 @@ export default function AppTabs() {
             name="praktikan/tagihan"
             options={{
               title: 'Tagihan',
+              headerBackground: () => <HeaderBackdrop variant="waves" />,
               headerTitle: () => <HeaderTitle title="Tagihan praktikum" />,
               tabBarIcon: ({ color, size }) => (
                 <TabIcon ios="creditcard" android="credit_card" color={color} size={size} />
