@@ -30,6 +30,7 @@ export default function PracticumPolicyScreen() {
   const [draft, setDraft] = useState<Partial<Record<keyof PracticumPolicy, string>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
   const lock = useRef(false);
   const scope = role === 'aslab' ? (user?.uid ?? '') : '';
   const policy = useLive<PracticumPolicy>(
@@ -44,6 +45,7 @@ export default function PracticumPolicyScreen() {
     lock.current = true;
     setBusy(true);
     setError(null);
+    setSaved(false);
     try {
       await savePracticumPolicy({
         radiusMeters: parseField(draft.radiusMeters ?? String(current.radiusMeters)),
@@ -53,6 +55,7 @@ export default function PracticumPolicyScreen() {
         fineAmount: parseField(draft.fineAmount ?? String(current.fineAmount)),
       });
       setDraft({});
+      setSaved(true);
     } catch (err) {
       setError(mutationError(err));
     } finally {
@@ -86,7 +89,10 @@ export default function PracticumPolicyScreen() {
                 <AuthField
                   label={label}
                   value={draft[key] ?? String(current[key])}
-                  onChangeText={(value) => setDraft((state) => ({ ...state, [key]: value }))}
+                  onChangeText={(value) => {
+                    setSaved(false);
+                    setDraft((state) => ({ ...state, [key]: value }));
+                  }}
                   editable={!busy}
                   keyboardType={key === 'radiusMeters' ? 'decimal-pad' : 'number-pad'}
                 />
@@ -100,6 +106,13 @@ export default function PracticumPolicyScreen() {
               </Text>
             </View>
             <AuthError message={error} />
+            {saved ? (
+              <View style={local.successBox}>
+                <Text accessibilityLiveRegion="polite" style={local.successText}>
+                  Kebijakan presensi berhasil disimpan.
+                </Text>
+              </View>
+            ) : null}
             <AuthButton
               title="Simpan kebijakan"
               busy={busy}
@@ -153,5 +166,16 @@ const local = StyleSheet.create({
     backgroundColor: BrandColors.soft,
     paddingHorizontal: 12,
     paddingVertical: 10,
+  },
+  successBox: {
+    borderRadius: 12,
+    backgroundColor: BrandColors.soft,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  successText: {
+    color: BrandColors.ink,
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

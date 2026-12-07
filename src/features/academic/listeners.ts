@@ -136,9 +136,7 @@ export function parseAttendance(id: string, data: Record<string, unknown>): Atte
     studentNameSnapshot: stringField(data, 'studentNameSnapshot'),
     nimSnapshot: stringField(data, 'nimSnapshot'),
     checkedInAt: timestamp(data.checkedInAt, 'presensi'),
-    ...(data.attendanceStatus === 'on_time' || data.attendanceStatus === 'late'
-      ? { attendanceStatus: data.attendanceStatus }
-      : {}),
+    ...(attendanceStatus ? { attendanceStatus } : {}),
     ...(typeof data.fineAmount === 'number' ? { fineAmount: data.fineAmount } : {}),
   };
 }

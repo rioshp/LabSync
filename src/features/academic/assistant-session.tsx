@@ -415,6 +415,23 @@ export default function AssistantSessionRoute() {
                             </View>
                           </View>
                         </View>
+                        <View style={styles.summaryFooter}>
+                          <Text style={styles.summaryFootText}>
+                            {(() => {
+                              const { positiveCount: pos, neutralCount: neu, negativeCount: neg } =
+                                summaryState.value;
+                              const analyzed = pos + neu + neg;
+                              if (analyzed === 0) return 'Belum ada ulasan yang berhasil dianalisis.';
+                              const dominant =
+                                pos >= neg && pos >= neu
+                                  ? 'Mayoritas praktikan memberikan respons positif.'
+                                  : neg > pos && neg >= neu
+                                    ? 'Mayoritas praktikan menyampaikan kendala atau respons negatif.'
+                                    : 'Respons praktikan cenderung berimbang/netral.';
+                              return `Dari ${analyzed} ulasan teranalisis: ${pos} positif, ${neu} netral, ${neg} negatif. ${dominant}`;
+                            })()}
+                          </Text>
+                        </View>
                         {summaryState.value.pendingCount > 0 || summaryState.value.failedCount > 0 ? (
                           <View style={styles.summaryFooter}>
                             {summaryState.value.pendingCount > 0 ? (

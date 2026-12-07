@@ -213,13 +213,29 @@ function SessionDetail({
           !permitBlocks &&
           policy.data &&
           (current.status === 'scheduled' || current.status === 'open') ? (
-            <View style={local.policyPillRow}>
-              <Text style={local.policyPill}>Radius {policy.data.radiusMeters} m</Text>
-              <Text style={local.policyPill}>Toleransi {policy.data.gracePeriodMinutes} mnt</Text>
-              <Text style={local.policyPill}>
-                Denda {policy.data.fineAmount > 0 ? formatRupiah(policy.data.fineAmount) : 'Rp 0'}
-              </Text>
-            </View>
+            <>
+              <View style={local.policyPillRow}>
+                <Text style={local.policyPill}>Radius {policy.data.radiusMeters} m</Text>
+                <Text style={local.policyPill}>Toleransi {policy.data.gracePeriodMinutes} mnt</Text>
+                <Text style={local.policyPill}>
+                  Denda {policy.data.fineAmount > 0 ? formatRupiah(policy.data.fineAmount) : 'Rp 0'}
+                </Text>
+              </View>
+              {current.status === 'open' && current.openedAt ? (
+                <Text style={styles.muted}>
+                  Dibuka {classLocalDateTime(current.openedAt.toDate(), context.timeZone).time} ·
+                  Batas tepat waktu{' '}
+                  {
+                    classLocalDateTime(
+                      new Date(
+                        current.openedAt.toMillis() + policy.data.gracePeriodMinutes * 60_000,
+                      ),
+                      context.timeZone,
+                    ).time
+                  }
+                </Text>
+              ) : null}
+            </>
           ) : null}
 
           {permit ? (

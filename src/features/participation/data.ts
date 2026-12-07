@@ -21,6 +21,7 @@ export type Session = {
   labId?: string;
   startsAt: Timestamp;
   endsAt: Timestamp;
+  openedAt?: Timestamp | null;
   status: AcademicSessionStatus;
   presentCount?: number | null;
   lateCount?: number | null;

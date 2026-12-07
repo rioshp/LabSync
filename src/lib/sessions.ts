@@ -47,6 +47,10 @@ export async function changeSession(action: SessionAction, fields: Record<string
   const ref = doc(db, 'sessions', sessionId);
   const requestedSchedule =
     action === 'createSession' || action === 'updateSession' ? sessionSchedule(fields) : null;
+  const requestedLabId =
+    requestedSchedule && fields.labId !== undefined && fields.labId !== null && fields.labId !== ''
+      ? readId(fields.labId, 'Laboratorium')
+      : null;
   let attemptedClose = false;
 
   const change = () =>
@@ -73,7 +77,7 @@ export async function changeSession(action: SessionAction, fields: Record<string
       }
       const schedule = requestedSchedule && {
         ...requestedSchedule,
-        labId: readId(classData.labId, 'Laboratorium'),
+        labId: requestedLabId ?? readId(classData.labId, 'Laboratorium'),
       };
       if (action === 'createSession' && session && schedule) {
         if (

@@ -29,6 +29,7 @@ export function SessionScheduleForm({
   const labsState = useLabs(true);
   const [requestId] = useState(newRequestId);
   const [moduleTitle, setModuleTitle] = useState(session?.module ?? '');
+  const [selectedLabId, setSelectedLabId] = useState(session?.labId ?? labId ?? '');
   const [room, setRoom] = useState(session?.room ?? labName ?? '');
   const [roomOpen, setRoomOpen] = useState(false);
   const [date, setDate] = useState(
@@ -49,9 +50,9 @@ export function SessionScheduleForm({
         description: item.description,
       }));
     const currentRoom = room.trim();
-    if (currentRoom && !list.some((item) => item.name === currentRoom)) {
+    if (currentRoom && !list.some((item) => item.id === selectedLabId || item.name === currentRoom)) {
       list.unshift({
-        id: `current:${currentRoom}`,
+        id: selectedLabId || `current:${currentRoom}`,
         name: currentRoom,
         description: labName === currentRoom ? 'Ruangan default kelas' : '',
       });
@@ -59,10 +60,14 @@ export function SessionScheduleForm({
     return list;
   })();
 
+  const effectiveLabId =
+    selectedLabId && !selectedLabId.startsWith('current:') ? selectedLabId : '';
+
   async function save() {
     const done = await action.run(async () => {
       const fields = {
         classId: classInfo.id,
+        labId: effectiveLabId,
         moduleTitle,
         room,
         startsAt: zonedDateTimeToEpochMs(date, startTime, timeZone),
@@ -126,13 +131,14 @@ export function SessionScheduleForm({
               <Text style={local.emptyText}>Belum ada ruangan lab aktif.</Text>
             ) : (
               labChoices.map((item) => {
-                const selected = item.name === room;
+                const selected = item.id === selectedLabId || (!selectedLabId && item.name === room);
                 return (
                   <Pressable
                     key={item.id}
                     accessibilityRole="radio"
                     accessibilityState={{ checked: selected }}
                     onPress={() => {
+                      setSelectedLabId(item.id);
                       setRoom(item.name);
                       setRoomOpen(false);
                     }}
@@ -171,8 +177,8 @@ export function SessionScheduleForm({
             )}
           </View>
         ) : null}
-        {!labId ? (
-          <Text style={styles.formHint}>Hubungi Aslab untuk menyiapkan laboratorium kelas.</Text>
+        {!effectiveLabId ? (
+          <Text style={styles.formHint}>Pilih ruangan laboratorium aktif untuk sesi ini.</Text>
         ) : null}
       </View>
       <DatePickerField label="Tanggal" value={date} onChange={setDate} />
@@ -221,7 +227,7 @@ export function SessionScheduleForm({
       <AuthButton
         title="Simpan"
         busy={action.busy}
-        disabled={!labId || !moduleTitle.trim() || !room.trim()}
+        disabled={!effectiveLabId || !moduleTitle.trim() || !room.trim()}
         onPress={() => void save()}
       />
       <AuthButton title="Batal" disabled={action.busy} variant="outline" onPress={onClose} />
