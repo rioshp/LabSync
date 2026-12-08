@@ -20,7 +20,7 @@ import {
   transferStudent,
   type StudentCandidate,
 } from '@/lib/roster';
-import { assignAsprak, lookupStaff, transferAsprak, type Staff } from '@/lib/staff';
+import { assignAsprak, lookupStaff, removeAsprak, transferAsprak, type Staff } from '@/lib/staff';
 import { sortByName, useManagement } from './management-data';
 import { OptionPicker, useManagementAction } from './management-ui';
 
@@ -171,7 +171,7 @@ function Detail({
             onPress={() => setOwnerPanel(true)}
             style={({ pressed }) => [local.compactBtn, pressed && styles.pressed]}
           >
-            <Text style={local.compactBtnText}>Alih kelola Aslab</Text>
+            <Text style={local.compactBtnText}>Alih kelola (CLI)</Text>
           </Pressable>
         </View>
       ) : null}
@@ -445,31 +445,47 @@ function AssignedAsprak({
   owner,
   staffUid,
   onMove,
+  onRemove,
 }: {
   index: number;
   owner: string;
   staffUid: string;
   onMove?: () => void;
+  onRemove?: (displayName: string) => void;
 }) {
   const profile = useLive<Pick<Staff, 'displayName' | 'email'>>(owner, {
     kind: 'doc',
     path: `users/${staffUid}`,
   });
+  const displayName = profile.data?.displayName ?? staffUid;
   return (
     <View style={local.memberRow}>
       <Text style={local.memberIdx}>{String(index + 1).padStart(2, '0')}</Text>
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={local.memberName}>{profile.data?.displayName ?? staffUid}</Text>
+        <Text style={local.memberName}>{displayName}</Text>
         {profile.data?.email ? <Text style={styles.muted}>{profile.data.email}</Text> : null}
       </View>
-      {onMove ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onMove}
-          style={({ pressed }) => [local.movePill, pressed && styles.pressed]}
-        >
-          <Text style={local.movePillText}>Pindah</Text>
-        </Pressable>
+      {onMove || onRemove ? (
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {onMove ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onMove}
+              style={({ pressed }) => [local.movePill, pressed && styles.pressed]}
+            >
+              <Text style={local.movePillText}>Pindah</Text>
+            </Pressable>
+          ) : null}
+          {onRemove ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => onRemove(displayName)}
+              style={({ pressed }) => [local.movePill, pressed && styles.pressed]}
+            >
+              <Text style={[local.movePillText, { color: BrandColors.danger }]}>Cabut</Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
     </View>
   );
@@ -509,6 +525,20 @@ function Assistants({ uid, classroom, targets, ask, notify }: RosterProps & { ui
                     setMoving(staffUid);
                     setTarget('');
                   }
+                : undefined
+            }
+            onRemove={
+              writable
+                ? (displayName) =>
+                    ask({
+                      title: 'Cabut penugasan Asprak?',
+                      message: `${displayName} tidak lagi dapat mengelola sesi atau izin pada kelas ini.`,
+                      execute: async () => {
+                        await removeAsprak(classroom.id, staffUid);
+                        if (moving === staffUid) setMoving('');
+                        notify(`${displayName} dicabut dari kelas.`);
+                      },
+                    })
                 : undefined
             }
           />
@@ -701,9 +731,10 @@ function ClassOwner({
     });
   }
   return (
-    <Confirm title="Alih kelola kelas" onCancel={onClose}>
+    <Confirm title="Alih kelola kelas (CLI Operator)" onCancel={onClose}>
       <Text style={styles.text}>
-        Operator memindahkan pengelolaan kelas dan rujukan aktif dalam satu transaksi.
+        Alih kelola kelas dijalankan oleh operator melalui terminal. Pilih Aslab tujuan lalu salin
+        perintah CLI di bawah ini.
       </Text>
       <AuthButton
         title="Muat Aslab aktif"

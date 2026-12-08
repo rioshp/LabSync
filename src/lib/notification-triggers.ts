@@ -29,22 +29,32 @@ export async function sendExpoPushNotifications(messages: ExpoPushMessage[]): Pr
   const batchSize = 100;
   for (let i = 0; i < validMessages.length; i += batchSize) {
     const batch = validMessages.slice(i, i + batchSize);
-    try {
-      const response = await fetch(EXPO_PUSH_URL, {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Accept-encoding': 'gzip, deflate',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(batch),
-      });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await fetch(EXPO_PUSH_URL, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Accept-encoding': 'gzip, deflate',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(batch),
+        });
 
-      if (!response.ok) {
+        if (response.ok) break;
+        if (response.status >= 500 && attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          continue;
+        }
         console.warn(`Expo Push API response status: ${response.status}`);
+        break;
+      } catch (error) {
+        if (attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          continue;
+        }
+        console.warn('Gagal mengirim batch push notification:', error);
       }
-    } catch (error) {
-      console.warn('Gagal mengirim batch push notification:', error);
     }
   }
 }

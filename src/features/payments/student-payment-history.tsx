@@ -165,8 +165,13 @@ export function StudentPaymentHistoryScreen() {
                 {payment.redirectUrl ? (
                   <AuthButton
                     title="Lanjutkan Pembayaran"
-                    disabled={paymentsState.offline}
-                    onPress={() => void WebBrowser.openBrowserAsync(payment.redirectUrl)}
+                    disabled={paymentsState.offline || !!busyOrderId}
+                    onPress={() => {
+                      void (async () => {
+                        await WebBrowser.openBrowserAsync(payment.redirectUrl);
+                        await checkStatus(payment.orderId);
+                      })();
+                    }}
                   />
                 ) : null}
                 <AuthButton

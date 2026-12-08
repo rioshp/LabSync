@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { AuthButton, AuthError } from '@/components/auth-screen';
 import { BrandColors } from '@/constants/theme';
-import { formatDateTime } from '@/features/academic/time';
+import { classLocalDateTime, formatDateTime } from '@/features/academic/time';
 import { formatRupiah } from '@/features/dashboard/period';
 import { LocationStatus } from '@/features/labs/location-status';
 import { useDeviceLocation } from '@/features/labs/useLabs';
@@ -149,6 +149,20 @@ function CheckIn({ uid, classId, sessionId }: { uid: string; classId: string; se
           <Text style={styles.muted}>
             {formatDateTime(sessionData.startsAt.toDate(), context.data.timeZone)}
           </Text>
+          {sessionData.status === 'open' && sessionData.openedAt && policy.data ? (
+            <Text style={styles.muted}>
+              Dibuka {classLocalDateTime(sessionData.openedAt.toDate(), context.data.timeZone).time}{' '}
+              · Batas tepat waktu{' '}
+              {
+                classLocalDateTime(
+                  new Date(
+                    sessionData.openedAt.toMillis() + policy.data.gracePeriodMinutes * 60_000,
+                  ),
+                  context.data.timeZone,
+                ).time
+              }
+            </Text>
+          ) : null}
           <Text style={styles.badgeSoft}>
             Status sesi:{' '}
             {sessionData.status === 'open'

@@ -141,7 +141,7 @@ function MasterEditor({
           />
           <Text style={styles.muted}>
             Mata kuliah aktif dapat menaungi beberapa kelas praktikum dan menjadi acuan Bulk Kelas
-            CSV.
+            CSV. Perubahan nama berlaku pada kelas atau sesi baru berikutnya.
           </Text>
         </>
       ) : (
@@ -155,13 +155,17 @@ function MasterEditor({
             disabled={action.busy}
           />
           <OptionPicker
-            label="Ruangan lab aktif"
+            label="Ruangan lab default"
             placeholder="Pilih ruangan lab aktif"
             choices={labs}
             selected={labId}
             onSelect={setLabId}
             disabled={action.busy || !!classroom?.unfinishedSessionCount}
           />
+          <Text style={styles.muted}>
+            Ruangan ini menjadi lokasi default kelas; Asprak tetap dapat memilih ruangan lab aktif
+            lain saat menjadwalkan sesi.
+          </Text>
           <OptionPicker
             label="Zona waktu (IANA)"
             choices={timeZoneChoices}

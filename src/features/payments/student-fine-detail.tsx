@@ -44,6 +44,7 @@ export function StudentFineDetailScreen() {
     setStatusMessage(null);
     try {
       const now = Date.now();
+      let activeOrderId: string;
       if (
         fine.status === 'pending' &&
         latestPayment &&
@@ -51,11 +52,26 @@ export function StudentFineDetailScreen() {
         latestPayment.expiresAt.toMillis() > now &&
         latestPayment.redirectUrl
       ) {
+        activeOrderId = latestPayment.orderId;
         await WebBrowser.openBrowserAsync(latestPayment.redirectUrl);
-        return;
+      } else {
+        const created = await createPaymentTransaction(fine.id);
+        activeOrderId = created.orderId;
+        await WebBrowser.openBrowserAsync(created.redirectUrl);
       }
-      const created = await createPaymentTransaction(fine.id);
-      await WebBrowser.openBrowserAsync(created.redirectUrl);
+      // Automatically sync with Midtrans after returning from Snap browser.
+      try {
+        const synced = await syncPaymentStatus(activeOrderId);
+        if (synced.fineStatus === 'paid') {
+          setStatusMessage('Pembayaran telah terverifikasi lunas.');
+        } else if (synced.fineStatus === 'failed') {
+          setStatusMessage('Transaksi gagal atau kedaluwarsa. Silakan bayar ulang.');
+        } else {
+          setStatusMessage('Pembayaran masih menunggu penyelesaian di Midtrans.');
+        }
+      } catch {
+        setStatusMessage('Jika sudah membayar, tekan Periksa Status Pembayaran untuk sinkronisasi.');
+      }
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Gagal memulai pembayaran.');
     } finally {

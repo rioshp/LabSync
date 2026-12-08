@@ -91,6 +91,23 @@ export async function transferAsprak(from: string, to: string, staffId: string) 
   });
 }
 
+export async function removeAsprak(classId: string, staffId: string) {
+  const { db, uid } = await firestoreSession();
+  const ref = doc(db, 'classes', readId(classId, 'Kelas'));
+  const targetStaffId = readId(staffId, 'Asprak');
+  return runTransaction(db, async (tx) => {
+    const classroom = (await tx.get(ref)).data();
+    if (classroom?.aslabUid !== uid || classroom.status !== 'active')
+      throw new Error('Kelas aktif tidak dapat dikelola.');
+    if (!classroom.asprakUids.includes(targetStaffId))
+      throw new Error('Asprak tidak ditugaskan di kelas ini.');
+    const remaining = classroom.asprakUids.filter((value: string) => value !== targetStaffId);
+    if (remaining.length === 0 && (classroom.openSessionCount ?? 0) !== 0)
+      throw new Error('Asprak terakhir tidak bisa dicabut saat ada sesi terbuka.');
+    tx.update(ref, { asprakUids: remaining, updatedAt: serverTimestamp() });
+  });
+}
+
 export async function transferMaster(
   collectionName: 'labs' | 'courses',
   id: string,

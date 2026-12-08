@@ -344,12 +344,11 @@ service cloud.firestore {
           && after.unfinishedSessionCount == before.unfinishedSessionCount + step
           && after.get('openSessionCount', 0) == before.get('openSessionCount', 0) + openStep;
       }
-      function validSchedule(data, expectedLab) {
+      function validSchedule(data) {
         let lab = get(/databases/$(database)/documents/labs/$(data.labId)).data;
         return validText(data.moduleTitle, 120) && validText(data.room, 120)
           && data.startsAt is timestamp && data.endsAt is timestamp && data.endsAt > data.startsAt
-          && data.labId is string && lab.status == 'active'
-          && data.labId == expectedLab;
+          && data.labId is string && lab.status == 'active';
       }
       function validNewSession(data) {
         let parent = get(classPath(data.classId)).data;
@@ -357,7 +356,7 @@ service cloud.firestore {
           && data.keys().hasOnly(['classId', 'courseId', 'aslabUid', 'assistantUid', 'moduleTitle',
             'room', 'startsAt', 'endsAt', 'status', 'openedAt', 'closedAt', 'cancelledAt',
             'openedBy', 'closedBy', 'pendingPermitCount', 'createdAt', 'updatedAt', 'labId', 'recap'])
-          && validSchedule(data, parent.get('labId', null)) && data.assistantUid == parent.assistantUid
+          && validSchedule(data) && data.assistantUid == parent.assistantUid
           && data.aslabUid == parent.get('aslabUid', null) && data.courseId == parent.get('courseId', null)
           && data.status == 'scheduled' && data.openedAt == null && data.closedAt == null
           && data.openedBy == null && data.closedBy == null && data.cancelledAt == null
@@ -377,11 +376,12 @@ service cloud.firestore {
         return parent.status == 'active' && assignedClass(parent) && after.updatedAt == request.time && (
           (before.status == 'scheduled'
             && changed.hasOnly(['moduleTitle', 'room', 'startsAt', 'endsAt', 'labId', 'updatedAt'])
-            && validSchedule(after, parent.get('labId', null)))
+            && validSchedule(after))
           || (before.status == 'scheduled' && after.status == 'open' && assignedClass(parent)
             && changed.hasOnly(['status', 'openedAt', 'openedBy', 'updatedAt'])
             && before.get('recap', null) is map
-            && after.openedAt == request.time && after.openedBy == request.auth.uid && validSchedule(after, before.labId)
+            && after.openedAt == request.time && after.openedBy == request.auth.uid
+            && after.labId == before.labId && validSchedule(after)
             && pairedSessionCount(after, 0, 1))
           || (before.status == 'open' && after.status == 'closed' && assignedClass(parent)
             && changed.hasOnly(['status', 'closedAt', 'closedBy', 'updatedAt', 'presentCount', 'lateCount', 'excusedCount'])

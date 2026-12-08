@@ -80,7 +80,7 @@ export default function ScheduleScreen() {
           </View>
           <View style={styles.summaryRow}>
             <View style={styles.summaryPill}>
-              <Text style={styles.summaryPillText}>{upcoming.length} Mendatang</Text>
+              <Text style={styles.summaryPillText}>{upcomingSessions.length} Mendatang</Text>
             </View>
           </View>
         </View>

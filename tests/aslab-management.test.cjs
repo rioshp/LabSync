@@ -328,3 +328,23 @@ test('cannot transfer last Asprak out of an open class or into a full class', as
   assert.deepEqual(data.records.get('classes/a').asprakUids, []);
   assert.deepEqual(data.records.get('classes/b').asprakUids, ['second', 'first']);
 });
+
+test('Aslab can remove an Asprak unless it leaves an open session without any Asprak', async () => {
+  const data = fixture({
+    'classes/a': {
+      aslabUid: 'aslab',
+      status: 'active',
+      asprakUids: ['first', 'second'],
+      openSessionCount: 1,
+    },
+  });
+  await data.removeAsprak('a', 'first');
+  assert.deepEqual(data.records.get('classes/a').asprakUids, ['second']);
+  await assert.rejects(data.removeAsprak('a', 'second'), /sesi terbuka/);
+  data.records.set('classes/a', {
+    ...data.records.get('classes/a'),
+    openSessionCount: 0,
+  });
+  await data.removeAsprak('a', 'second');
+  assert.deepEqual(data.records.get('classes/a').asprakUids, []);
+});

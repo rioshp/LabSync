@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -50,20 +51,40 @@ type SessionAttendanceItem = {
   fineId?: string | null;
 };
 
+type SessionReviewSummary = {
+  totalSubmitted?: number;
+  positiveCount?: number;
+  neutralCount?: number;
+  negativeCount?: number;
+  failedCount?: number;
+};
+
+type SessionReviewItem = {
+  id: string;
+  studentNameSnapshot?: string;
+  nimSnapshot?: string;
+  text: string;
+  sentiment?: 'positive' | 'neutral' | 'negative' | null;
+  submittedAt?: DashboardTimestamp;
+};
+
 export function AslabSessionDetail() {
   const { sessionId } = useLocalSearchParams<{ sessionId?: string }>();
   const { user, role } = useAuth();
   const uid = role === 'aslab' ? (user?.uid ?? '') : '';
+  const [attempt, setAttempt] = useState(0);
 
   const sessionState = useLive<DashboardSession>(
     uid,
     uid && sessionId ? { kind: 'doc', path: `sessions/${sessionId}` } : null,
+    attempt,
   );
   const session = sessionState.data;
 
   const classState = useLive<ManagedClass>(
     uid,
     uid && session?.classId ? { kind: 'doc', path: `classes/${session.classId}` } : null,
+    attempt,
   );
   const attendancesState = useLive<SessionAttendanceItem[]>(
     uid,
@@ -77,6 +98,7 @@ export function AslabSessionDetail() {
           ],
         }
       : null,
+    attempt,
   );
   const permitsState = useLive<Permit[]>(
     uid,
@@ -90,6 +112,26 @@ export function AslabSessionDetail() {
           ],
         }
       : null,
+    attempt,
+  );
+  const reviewSummaryState = useLive<SessionReviewSummary>(
+    uid,
+    uid && sessionId ? { kind: 'doc', path: `reviewSummaries/${sessionId}` } : null,
+    attempt,
+  );
+  const reviewsState = useLive<SessionReviewItem[]>(
+    uid,
+    uid && sessionId && session?.classId
+      ? {
+          kind: 'list',
+          path: 'reviews',
+          filters: [
+            { field: 'classId', value: session.classId },
+            { field: 'sessionId', value: sessionId },
+          ],
+        }
+      : null,
+    attempt,
   );
 
   const loading = sessionState.loading || attendancesState.loading || permitsState.loading;
@@ -105,6 +147,18 @@ export function AslabSessionDetail() {
   const onTimeCount = attendances.filter((a) => a.attendanceStatus !== 'late').length;
   const lateCount = attendances.filter((a) => a.attendanceStatus === 'late').length;
   const approvedPermits = permits.filter((p) => p.status === 'approved').length;
+  const reviews = [...(reviewsState.data ?? [])].sort(
+    (a, b) => (b.submittedAt?.toMillis?.() ?? 0) - (a.submittedAt?.toMillis?.() ?? 0),
+  );
+  const reviewSummary = reviewSummaryState.data;
+  const posCount = reviewSummary?.positiveCount ?? 0;
+  const neuCount = reviewSummary?.neutralCount ?? 0;
+  const negCount = reviewSummary?.negativeCount ?? 0;
+  const analyzedReviews = posCount + neuCount + negCount;
+  const sentimentSummaryText =
+    analyzedReviews > 0
+      ? `Dari ${analyzedReviews} ulasan teranalisis: ${posCount} positif, ${neuCount} netral, ${negCount} negatif.`
+      : 'Belum ada ulasan teranalisis untuk sesi ini.';
 
   const cls = classState.data;
   const tz = cls?.timeZone ?? 'Asia/Jakarta';
@@ -155,7 +209,12 @@ export function AslabSessionDetail() {
         </View>
 
         <View style={local.body}>
-          <Feedback loading={loading} error={error} offline={offline} retry={() => {}} />
+          <Feedback
+            loading={loading}
+            error={error}
+            offline={offline}
+            retry={() => setAttempt((n) => n + 1)}
+          />
 
           {!sessionState.loading && !session ? (
             <Card title="Sesi tidak ditemukan." />
@@ -237,6 +296,44 @@ export function AslabSessionDetail() {
                         }
                       >
                         {permitStatuses[permit.status]}
+                      </Text>
+                    </View>
+                  ))
+                )}
+              </Card>
+              <Card title={`Sentimen & Ulasan (${reviews.length})`}>
+                <Text style={ui.muted}>{sentimentSummaryText}</Text>
+                {reviews.length === 0 ? (
+                  <Text style={ui.muted}>Belum ada ulasan praktikan pada sesi ini.</Text>
+                ) : (
+                  reviews.map((review, idx) => (
+                    <View
+                      key={review.id}
+                      style={[local.itemRow, idx === 0 && local.itemRowFirst]}
+                    >
+                      <View style={local.itemLeft}>
+                        <Text style={local.nameText}>
+                          {review.studentNameSnapshot ?? 'Praktikan'}
+                          {review.nimSnapshot ? ` (${review.nimSnapshot})` : ''}
+                        </Text>
+                        <Text style={local.microText}>{review.text}</Text>
+                      </View>
+                      <Text
+                        style={
+                          review.sentiment === 'positive'
+                            ? local.onTimePill
+                            : review.sentiment === 'negative'
+                              ? local.latePill
+                              : local.softPill
+                        }
+                      >
+                        {review.sentiment === 'positive'
+                          ? 'Positif'
+                          : review.sentiment === 'negative'
+                            ? 'Negatif'
+                            : review.sentiment === 'neutral'
+                              ? 'Netral'
+                              : 'Belum'}
                       </Text>
                     </View>
                   ))

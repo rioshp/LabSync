@@ -71,7 +71,7 @@ Untuk menyiapkan ulang proyek dev/demo, ikuti [panduan reset dan seed](functions
 
 Jalankan `npm run typecheck`, `npm run lint`, `npm test`, `npm test --prefix functions`, dan `npm run check --prefix functions`. Uji kode mencakup navigasi tiga peran, sesi root, kebijakan global, serta seed dan reset demo dengan fixture. Validasi aplikasi Android dapat memakai `npx expo export --platform android` tanpa membangun binary baru. Pengujian akses terhadap proyek Firebase memakai target dev/demo yang sudah disetujui dan data demo baru.
 
-Aslab membuat ruangan dan mengelola kebijakan global. Asprak melihat kelas yang ditugaskan, mengoperasikan sesi dan memutuskan izin. Praktikan membuka jadwal, presensi, dan melihat riwayat. Sesi memakai `sessions/{sessionId}` di root, sementara radius efektif berasal dari `settings/practicumPolicy`.
+Aslab mengelola ruangan lab, mata kuliah, kelas praktikum (dengan lab default), penugasan/pencabutan Asprak, impor massal CSV, kebijakan global (`settings/practicumPolicy`), dan memantau Dashboard. Asprak melihat kelas yang ditugaskan, menjadwalkan serta memilih ruangan lab aktif per sesi, mengoperasikan sesi, melihat rekap & ulasan AI, dan memutuskan izin. Praktikan membuka jadwal, presensi geofence (terlambat setelah `openedAt + gracePeriodMinutes` memicu denda otomatis), membayar tagihan via Midtrans Sandbox (`payment-backend/` + `EXPO_PUBLIC_PAYMENT_API_URL`), dan melihat riwayat. Sesi memakai `sessions/{sessionId}` di root, sementara radius, toleransi, dan nominal denda efektif berasal dari `settings/practicumPolicy`.
 
 ## Demo penerimaan Sprint 2 (arsip)
 

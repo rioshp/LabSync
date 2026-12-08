@@ -345,6 +345,41 @@ test('only assigned Asprak close the root session and publish the map update', a
   assert.equal(data.records.get('labSchedules/session-a').status, 'closed');
 });
 
+test('assigned Asprak can choose another active lab when creating or updating a session', async () => {
+  const data = fixture();
+  data.records.set('labs/lab-b', {
+    name: 'Lab Jaringan',
+    status: 'active',
+    latitude: -7.01,
+    longitude: 110.41,
+  });
+  data.setUser('second');
+  const start = Date.now() + 3600_000;
+  const created = await data.changeSession('createSession', {
+    classId: 'class-a',
+    labId: 'lab-b',
+    moduleTitle: 'Modul Pindah Lab',
+    room: 'Lab Jaringan',
+    startsAt: start,
+    endsAt: start + 3600_000,
+    requestId: 'req-lab-b',
+  });
+  assert.equal(data.records.get(`sessions/${created.id}`).labId, 'lab-b');
+  assert.equal(data.records.get(`labSchedules/${created.id}`).labId, 'lab-b');
+  assert.equal(data.records.get(`labSchedules/${created.id}`).room, 'Lab Jaringan');
+  await data.changeSession('updateSession', {
+    classId: 'class-a',
+    sessionId: created.id,
+    labId: 'lab-a',
+    moduleTitle: 'Modul Pindah Lab',
+    room: 'Lab A',
+    startsAt: start,
+    endsAt: start + 3600_000,
+  });
+  assert.equal(data.records.get(`sessions/${created.id}`).labId, 'lab-a');
+  assert.equal(data.records.get(`labSchedules/${created.id}`).labId, 'lab-a');
+});
+
 test('assistantUid grants no Asprak access without explicit assignment', () => {
   const { canOperateClass } = loadTypeScript('src/lib/class-access.ts');
   const legacy = { aslabUid: null, assistantUid: 'previous' };
